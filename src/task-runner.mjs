@@ -2,8 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { erpOrigins, createSession } from './browser.mjs';
-import { collectEmployees } from './procare.mjs';
 import { processEmployee } from './corehr.mjs';
+import { buildManifestFromApi, DEFAULT_PROCARE_API_URL, fetchPartnerDetails, validateIdentityId } from './integrations/procare-api.mjs';
 import { clean, timestamp, safeName, privateDir, writeJson, saveReport, diagnostics, acquireLock, csvCell, StopError } from './utils.mjs';
 import { runDepositTask, validateInput } from './tasks/deposit-refundability.mjs';
 import { DepositSheets, googleSheetsTransport } from './integrations/deposit-sheets.mjs';
@@ -40,15 +40,15 @@ export async function runTask(taskId, input, {
 }
 
 async function runErp(input, { root, outputDir: requestedOutput, ask, onEvent, lockHeld, settings }) {
-  const args = { ...input, apply: input.apply === true, pagination: input.pagination || 'auto' };
+  const args = { ...input, apply: input.apply === true };
   const environment = args.environment ?? 'staging';
   if (!['staging', 'production'].includes(environment)) throw new StopError('WRONG_ENVIRONMENT', 'ERP environment must be staging or production.');
   const tenant = args.tenant || undefined;
   if (environment === 'production' && !['north', 'south'].includes(tenant)) throw new StopError('TENANT_REQUIRED', 'Production ERP runs need --tenant north or --tenant south (the Procare tenant).');
-  if (environment === 'staging' && tenant !== undefined && tenant !== 'north') throw new StopError('WRONG_ENVIRONMENT', 'Staging ERP uses the North pre-release Procare only. Omit the tenant for staging.');
+  if (environment === 'staging' && tenant !== undefined) throw new StopError('WRONG_ENVIRONMENT', 'Staging ERP uses the staging Procare tenant. Omit the tenant for staging.');
   delete args.environment; delete args.tenant;
-  if (!args['login-only'] && !clean(args.partner)) throw new StopError('INPUT', 'Provide --partner "the exact partner name". Run npm start -- --help for examples.');
-  if (!['guided', 'auto', 'single'].includes(args.pagination)) throw new StopError('INPUT', '--pagination must be guided, auto or single.');
+  const erpCode = args['login-only'] ? undefined : validateIdentityId(args.erpCode);
+  const apiTenant = environment === 'production' ? tenant : 'staging';
   const config = await readConfig(root, `${environment}.json`, ['timeoutMs', 'searchTimeoutMs', 'resultSettleMs', 'maxEmployees', 'maxPages']);
   config.environment = environment;
   if (environment === 'production') config.tenant = tenant;
@@ -63,9 +63,9 @@ async function runErp(input, { root, outputDir: requestedOutput, ask, onEvent, l
   const persist = async () => { await saveReport(outputDir, report); await onEvent({ type: 'checkpoint' }); };
   try {
     if (!lockHeld) releaseLock = await acquireLock(path.join(root, '.state'));
-    console.log(`\nENVIRONMENT: ${environment.toUpperCase()}${tenant && environment === 'production' ? ` (${tenant.toUpperCase()} Procare)` : ''}\nMODE: ${args.apply ? 'APPLY - status saves enabled by --apply' : 'DRY RUN - no status changes'}\nProcare: ${origins.procare}\nCoreHR: ${origins.corehr}\n`);
+    console.log(`\nENVIRONMENT: ${environment.toUpperCase()}${tenant && environment === 'production' ? ` (${tenant.toUpperCase()} Procare)` : ''}\nMODE: ${args.apply ? 'APPLY - status saves enabled by --apply' : 'DRY RUN - no status changes'}\nProcare: partner-details API (tenant ${apiTenant}, no browser login)\nCoreHR: ${origins.corehr}\n`);
     if (args['login-only']) {
-      for (const kind of ['procare', 'corehr']) {
+      for (const kind of ['corehr']) {
         await stage('authenticating', `Opening ${kind} and checking its ${environment} session.`);
         active = await createSession(kind, config, root, { ask }); sessions.push(active);
         await active.ensureLogin();
@@ -74,18 +74,23 @@ async function runErp(input, { root, outputDir: requestedOutput, ask, onEvent, l
         await active.close(); sessions.pop(); active = null;
       }
     } else {
-      outputDir = requestedOutput || path.join(root, 'output', `${timestamp()}-${environment === 'production' ? `production-${tenant}-` : ''}${safeName(args.partner)}`);
+      outputDir = requestedOutput || path.join(root, 'output', `${timestamp()}-${environment === 'production' ? `production-${tenant}-` : ''}erp-${safeName(erpCode)}`);
       await privateDir(outputDir);
-      await stage('authenticating', `Opening Procare and checking its ${environment} session.`);
-      active = await createSession('procare', config, root, { ask }); sessions.push(active);
-      await active.ensureLogin();
-      await stage('collecting', 'Checking partner eligibility and collecting the current employee list.');
-      const manifest = await collectEmployees(active, clean(args.partner), config, { pagination: args.pagination, ask });
+      await stage('collecting', `Getting partner status and employees for ERP Code ${erpCode} from the Procare API.`);
+      const response = await fetchPartnerDetails({
+        identityId: erpCode, tenant: apiTenant, token: process.env.PROCARE_API_TOKEN?.trim(),
+        url: process.env.PROCARE_API_URL?.trim() || DEFAULT_PROCARE_API_URL, timeoutMs: config.timeoutMs
+      });
+      const manifest = buildManifestFromApi(response, { identityId: erpCode, tenant: apiTenant, maxEmployees: config.maxEmployees });
+      if (clean(args.partner) && clean(args.partner) !== manifest.partner.name) {
+        throw new StopError('PARTNER_NAME_MISMATCH', `The API partner name "${manifest.partner.name}" does not match the expected name "${clean(args.partner)}".`);
+      }
       await writeJson(path.join(outputDir, 'employees.json'), manifest);
-      // Keep both sessions available for verified logout after the task report.
-      active = null;
+      console.log(`Partner: ${manifest.partner.name} (Procare ID ${manifest.partner.id}, ERP Code ${erpCode})\nPartner status: ${manifest.partner.status}`);
+      console.log(`Employees in Procare: ${manifest.totals.listed}; Active (sent to CoreHR): ${manifest.totals.active}; skipped: ${manifest.totals.skipped}`);
+      for (const skipped of manifest.skipped) console.log(`  skipped ${skipped.username} (${skipped.status} in Procare)`);
       report = {
-        environment, ...(environment === 'production' ? { tenant } : {}), mode: args.apply ? 'apply' : 'dry-run', partner: manifest.partner,
+        environment, ...(environment === 'production' ? { tenant } : {}), mode: args.apply ? 'apply' : 'dry-run', source: 'procare-api', partner: manifest.partner, skipped: manifest.skipped,
         collectedAt: manifest.collectedAt, startedAt: new Date().toISOString(), finishedAt: null,
         status: 'IN_PROGRESS',
         results: manifest.usernames.map(username => ({ username, outcome: 'NOT_PROCESSED', message: 'Not started.' }))

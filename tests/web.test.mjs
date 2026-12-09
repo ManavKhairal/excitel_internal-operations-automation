@@ -61,7 +61,7 @@ test('input validation rejects arbitrary tasks, environments, URLs, commands and
   const app = await startDashboard({ execute: async (...args) => { dispatched++; return fixtureExecutor(...args); } }); t.after(() => app.dispose());
   const cases = [
     { taskId: 'shell' }, { environment: 'production-manual' }, { environment: 'qa' }, { mode: 'execute' }, { idempotencyKey: 'short' },
-    { input: { partner: '' } }, { input: { partner: '<script>' } }, { input: { partner: 'fixture', pagination: 'guided' } },
+    { input: { partner: '' } }, { input: { partner: '<script>' } }, { input: { erpCode: '40057', partner: 'fixture', pagination: 'auto' } }, { input: { erpCode: 'abc' } }, { input: { erpCode: '40057', partner: '<b>' } },
     { input: { partner: 'fixture', url: 'https://production.invalid' } }, { command: 'echo bad' }, { input: [] },
     { taskId: 'deposit-refundability', environment: 'offline-demo', input: { usernames: [] } },
     { taskId: 'deposit-refundability', environment: 'staging', input: { usernames: ['demo.north'] } },
@@ -95,10 +95,10 @@ test('HTTP bodies are bounded JSON objects and malformed filters fail without a 
 test('execution creation dispatches normalized task input and provides measured progress, records and reports', async t => {
   let job;
   const app = await startDashboard({ execute: async (value, callbacks) => { job = value; return fixtureExecutor(value, callbacks); } }); t.after(() => app.dispose());
-  const response = await app.request('/api/executions', { method: 'POST', body: requestBody({ input: { partner: '  Fixture   Partner  ' } }) });
+  const response = await app.request('/api/executions', { method: 'POST', body: requestBody({ input: { erpCode: ' 40057 ', partner: '  Fixture   Partner  ' } }) });
   assert.equal(response.status, 202);
   const detail = await app.finish(response.data.execution.id);
-  assert.equal(job.taskId, 'erp-deactivation'); assert.equal(job.input.partner, 'Fixture Partner'); assert.equal(job.input.apply, false);
+  assert.equal(job.taskId, 'erp-deactivation'); assert.equal(job.input.partner, 'Fixture Partner'); assert.equal(job.input.erpCode, '40057'); assert.equal(job.input.apply, false);
   assert.equal(detail.status, 'succeeded'); assert.equal(detail.canApply, true); assert.equal(detail.records.length, 2);
   assert.deepEqual(detail.progress, { completed: 2, total: 2, successful: 1, skipped: 1, failed: 0, pending: 0 });
   assert.ok(detail.events.some(event => event.currentRecord === 'fixture.alpha'));
@@ -123,7 +123,7 @@ test('one active execution, idempotent request replay and shared CLI lock preven
   assert.deepEqual([first.status, second.status].sort(), [200, 202]);
   assert.equal(first.data.execution.id, second.data.execution.id); assert.equal(dispatched, 1);
   assert.equal((await app.request('/api/executions', { method: 'POST', body: requestBody() })).status, 409);
-  assert.equal((await app.request('/api/executions', { method: 'POST', body: { ...body, input: { partner: 'Different Partner' } } })).status, 409);
+  assert.equal((await app.request('/api/executions', { method: 'POST', body: { ...body, input: { erpCode: '40057', partner: 'Different Partner' } } })).status, 409);
   assert.equal((await app.request('/api/settings', { method: 'PATCH', body: { screenshots: false } })).status, 409);
   const running = (await app.request(`/api/executions/${first.data.execution.id}`)).data.execution;
   assert.equal(running.status, 'running'); assert.equal(running.progress, null);
@@ -139,7 +139,7 @@ test('apply needs an exact successful recent preview, explicit confirmation and 
   const app = await startDashboard({ execute: async (job, callbacks) => { inputs.push(job.input); return fixtureExecutor(job, callbacks); } }); t.after(() => app.dispose());
   const preview = await app.request('/api/executions', { method: 'POST', body: requestBody() });
   const id = preview.data.execution.id; await app.finish(id);
-  for (const overrides of [{ confirmed: false }, { input: { partner: 'Other Partner' } }, { previewId: 'missing' }]) {
+  for (const overrides of [{ confirmed: false }, { input: { erpCode: '40058', partner: 'Fixture Partner' } }, { previewId: 'missing' }]) {
     const response = await app.request('/api/executions', { method: 'POST', body: requestBody({ mode: 'apply', previewId: id, confirmed: true, ...overrides }) });
     assert.ok([400, 404, 409].includes(response.status), response.text);
   }
@@ -484,7 +484,7 @@ test('a lock left by a closed dashboard is cleared and audited so the next previ
 
 test('ERP production requires a Procare tenant and shows per-tenant readiness in settings', async t => {
   const app = await startDashboard(); t.after(() => app.dispose());
-  const partner = { partner: 'Fixture Partner', pagination: 'auto' };
+  const partner = { erpCode: '40057', partner: 'Fixture Partner' };
   for (const [environment, input, code] of [['production', partner, 'TENANT_REQUIRED'], ['production', { ...partner, tenant: 'east' }, 'INVALID_TENANT'], ['staging', { ...partner, tenant: 'south' }, 'INVALID_TENANT']]) {
     const rejected = await app.request('/api/executions', { method: 'POST', body: requestBody({ environment, input }) });
     assert.equal(rejected.status, 400, rejected.text); assert.equal(rejected.data.error.code, code);

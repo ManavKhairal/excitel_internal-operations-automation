@@ -10,18 +10,17 @@ export const taskRegistry = Object.freeze({
 export const taskCatalog = Object.freeze([
   {
     id: 'erp-deactivation', name: 'ERP employee deactivation',
-    description: 'Collect the current employees of an eligible partner in Procare, then preview or verify CoreHR deactivations.',
-    applications: ['Procare', 'CoreHR'], environments: ['staging', 'production'], modes: ['preview', 'apply'],
+    description: 'Get the partner and its employees from the Procare API by ERP Code, then preview or verify CoreHR deactivations of Active employees.',
+    applications: ['Procare API', 'CoreHR'], environments: ['staging', 'production'], modes: ['preview', 'apply'],
     availability: 'Staging by default. Production deactivates real CoreHR employees after preview and confirmation. Manual SSO or MFA may require the operator in the opened browser.',
     inputs: [
-      { name: 'partner', label: 'Exact partner name', type: 'text', required: true, maxLength: 200,
-        placeholder: 'Enter the exact partner name', help: 'The partner must be Terminated or Inactive.' },
+      { name: 'erpCode', label: 'ERP Code', type: 'text', required: true, maxLength: 12,
+        placeholder: 'e.g. 40057', help: 'The partner\'s numeric ERP Code (identity_id). The partner must be Terminated or Inactive.' },
+      { name: 'partner', label: 'Expected partner name', type: 'text', required: false, maxLength: 200,
+        placeholder: 'Optional', help: 'Optional check: the run stops if the API returns a different partner name.' },
       { name: 'tenant', label: 'Procare tenant', type: 'select', required: false, defaultValue: '',
-        options: [{ value: '', label: 'Staging (North pre-release)' }, { value: 'north', label: 'North' }, { value: 'south', label: 'South' }],
-        help: 'Required for Live production: the Procare tenant that holds this partner. CoreHR has one tenant. Leave as Staging for staging runs.' },
-      { name: 'pagination', label: 'Employee collection', type: 'select', required: true,
-        defaultValue: 'auto', options: [{ value: 'auto', label: 'All pages automatically' }],
-        help: 'The complete list is recollected on every run. Guided pagination remains available through the CLI.' }
+        options: [{ value: '', label: 'Staging' }, { value: 'north', label: 'North' }, { value: 'south', label: 'South' }],
+        help: 'Required for Live production: the Procare tenant that holds this partner. CoreHR has one tenant. Leave as Staging for staging runs.' }
     ]
   },
   {

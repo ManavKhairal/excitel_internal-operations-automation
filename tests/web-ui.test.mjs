@@ -34,7 +34,8 @@ async function go(page, name, heading) {
 }
 async function createPreview(page, partner = 'Fixture Partner') {
   await go(page, 'Run task', 'Run an automation');
-  await page.getByLabel('Exact partner name').fill(partner);
+  await page.getByLabel('ERP Code').fill('40057');
+  await page.getByLabel('Expected partner name').fill(partner);
   await page.getByRole('button', { name: 'Run preview', exact: true }).click();
   await page.waitForURL(/#executions\//);
 }
@@ -68,9 +69,10 @@ test('browser dashboard navigation, input validation, preview/apply, history, do
   assert.equal((await app.request('/api/settings')).data.settings.demoHeadless, true);
   await go(page, 'Run task', 'Run an automation');
   await page.getByRole('button', { name: 'Run preview', exact: true }).click();
-  assert.equal(await page.getByLabel('Exact partner name').evaluate(input => input.validity.valueMissing), true);
+  assert.equal(await page.getByLabel('ERP Code').evaluate(input => input.validity.valueMissing), true);
   assert.equal((await app.request('/api/executions')).data.executions.length, 0);
-  await page.getByLabel('Exact partner name').fill('Fixture Partner');
+  await page.getByLabel('ERP Code').fill('40057');
+  await page.getByLabel('Expected partner name').fill('Fixture Partner');
   await page.getByRole('button', { name: 'Run preview', exact: true }).click();
   await page.getByRole('button', { name: 'Review & apply', exact: true }).waitFor();
   await page.getByText('2 of 2 records completed', { exact: true }).waitFor();

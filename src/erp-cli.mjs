@@ -7,41 +7,44 @@ import { runTask } from './task-runner.mjs';
 
 export async function main(argv = process.argv.slice(2)) {
   const { values: args } = parseArgs({ args: argv, options: {
-    partner: { type: 'string' }, apply: { type: 'boolean', default: false },
-    pagination: { type: 'string', default: 'auto' }, environment: { type: 'string', default: 'staging' }, tenant: { type: 'string' },
+    'erp-code': { type: 'string' }, partner: { type: 'string' }, apply: { type: 'boolean', default: false },
+    environment: { type: 'string', default: 'staging' }, tenant: { type: 'string' },
     'login-only': { type: 'boolean', default: false }, help: { type: 'boolean', default: false }
   }, strict: true });
   if (args.help) {
-    console.log(`Procare -> CoreHR employee deactivation (staging by default, production on request)\n
+    console.log(`Procare API -> CoreHR employee deactivation (staging by default, production on request)\n
 npm run login
-npm start -- --partner "EXACT STAGING PARTNER NAME"
-npm start -- --partner "EXACT STAGING PARTNER NAME" --apply
-npm start -- --task erp-deactivation --partner "EXACT STAGING PARTNER NAME"
+npm start -- --erp-code 40057
+npm start -- --erp-code 40057 --apply
+npm start -- --task erp-deactivation --erp-code 40057 --partner "Partner 4"
 
-Production (URLs in config/production.json, credentials in .env). Procare has
-North and South tenants; CoreHR has one. --tenant selects the Procare tenant:
+Production (CoreHR URL in config/production.json, credentials in .env). The API
+tenant is north or south; CoreHR has one tenant:
 npm run login -- --environment production --tenant north
-npm start -- --environment production --tenant north --partner "EXACT PRODUCTION PARTNER NAME"
-npm start -- --environment production --tenant south --partner "EXACT PRODUCTION PARTNER NAME" --apply
+npm start -- --environment production --tenant north --erp-code 12345
+npm start -- --environment production --tenant south --erp-code 12345 --apply
 
 npm start -- --task deposit-refundability --help
 npm start -- --task workforce-access --help
 npm start -- --task procare-subscriber-synchronization --help
 
-Default is DRY RUN. Employee collection and pagination are automatic.
+Default is DRY RUN. The partner and its employees come from the Procare
+partner-details API (PROCARE_API_TOKEN in .env); no Procare browser login.
+--erp-code CODE      Required: the partner's numeric ERP Code (identity_id).
+--partner "NAME"     Optional: stops unless the API's partner name matches exactly.
 --environment staging|production  Default staging. Production changes real CoreHR employees.
 --tenant north|south Required for production: which Procare tenant holds the partner.
 --apply              Save status changes without an extra confirmation prompt.
---pagination auto    Collect all pages using the configured Procare pager (default).
---pagination guided  Inspect each page manually and confirm the collected list.
---pagination single  Use only after confirming the full list fits on one page.
+Only Inactive or Terminated partners are processed. Only employees whose Procare
+status is Active are sent to CoreHR; Inactive and Deleted employees are skipped.
 
 No Gmail, Zendesk, Joget, or automatic retry of Save is included.`);
     return;
   }
   const terminal = process.stdin.isTTY ? createInterface({ input: process.stdin, output: process.stdout }) : null;
   try {
-    const result = await runTask('erp-deactivation', args, {
+    const { 'erp-code': erpCode, ...rest } = args;
+    const result = await runTask('erp-deactivation', { ...rest, ...(erpCode !== undefined ? { erpCode } : {}) }, {
       ask: terminal ? prompt => terminal.question(prompt) : undefined
     });
     if (result.exitCode) process.exitCode = result.exitCode;

@@ -238,7 +238,7 @@ test('ERP production uses only reviewed tenant URLs and stops before any browser
     const config = JSON.parse(await fs.readFile(path.join(root, 'config', 'production.json'), 'utf8'));
     config.origins = { procare: { north: '', south: '' }, corehr: '' };
     await fs.writeFile(path.join(root, 'config', 'production.json'), JSON.stringify(config));
-    const run = input => runTask('erp-deactivation', { partner: 'Fixture Partner', ...input }, { root, lockHeld: true });
+    const run = input => runTask('erp-deactivation', { erpCode: '40057', partner: 'Fixture Partner', ...input }, { root, lockHeld: true });
     await assert.rejects(run({ environment: 'production' }), error => error.code === 'TENANT_REQUIRED');
     await assert.rejects(run({ environment: 'production', tenant: 'east' }), error => error.code === 'TENANT_REQUIRED');
     await assert.rejects(run({ environment: 'production', tenant: 'south' }), error => error.code === 'PRODUCTION_URL_MISSING');

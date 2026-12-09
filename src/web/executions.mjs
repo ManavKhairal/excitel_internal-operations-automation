@@ -92,7 +92,7 @@ export class ExecutionManager {
       const id = `legacy-${hash(entry.name).slice(0, 20)}`;
       const stat = await fs.stat(directory);
       const taskId = report?.task || (report?.partner ? 'erp-deactivation' : entry.name.includes('deposit') ? 'deposit-refundability' : entry.name.includes('procare-sync') ? 'procare-subscriber-synchronization' : 'unknown');
-      const input = taskId === 'erp-deactivation' ? { partner: report?.partner?.name || '', pagination: 'auto' }
+      const input = taskId === 'erp-deactivation' ? { ...(report?.partner?.identityId ? { erpCode: String(report.partner.identityId) } : {}), partner: report?.partner?.name || '' }
         : taskId === 'workforce-access' ? {
           usernames: [...new Set(report?.results?.map(row => row.username).filter(Boolean) || [])],
           tenant: [...new Set(report?.results?.map(row => row.tenant).filter(Boolean) || [])].length === 2 ? 'both' : report?.results?.[0]?.tenant || '',

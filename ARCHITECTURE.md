@@ -29,4 +29,4 @@ Both entry points use `.state/run.lock`. Existing business safeguards remain in 
 
 All tests use Node's test runner and offline Playwright fixtures. Browser UI and backend tests exercise the actual HTTP interface, plus the real offline deposit worker. There is no live company-system testing in the dashboard implementation effort.
 
-Known tradeoffs: file scanning rather than a history database; one trusted local operator; no unsafe cancellation/retry convenience; report-tail events bounded to 1,000; guided pagination stays CLI-only; schema registrations require explicit backend validation. These keep the existing execution safety model intact while allowing more tasks.
+Known tradeoffs: file scanning rather than a history database; one trusted local operator; no unsafe cancellation/retry convenience; report-tail events bounded to 1,000; schema registrations require explicit backend validation. These keep the existing execution safety model intact while allowing more tasks.

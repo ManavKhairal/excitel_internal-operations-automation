@@ -40,7 +40,7 @@ Deposit demo data starts fresh for every execution. It is useful for testing the
 
 For Workforce, enter one or more exact usernames, explicitly select **North**, **South** or **Both tenants**, and choose **Grant membership** or **Remove membership**. Preview shows the selected first Sales User Group and each tenant's current membership without changing it. A successful preview can authorize a separate staging apply; the task reopens the group and verifies the requested change after one Save. Removal affects this group membership only. See the [Workforce task guide](workforce-access.md) for its exact scope and outcomes.
 
-Only automatic ERP pagination is exposed in the dashboard. Guided/single-page collection and dedicated session preparation remain available through their existing CLI commands.
+ERP deactivation takes the partner's numeric ERP Code and an optional expected partner name; the partner and its Active employees come from the Procare API. Dedicated CoreHR session preparation remains available through the CLI (`npm run login`).
 
 ## Authentication, sessions and operator actions
 

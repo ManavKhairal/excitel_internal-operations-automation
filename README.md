@@ -16,7 +16,7 @@ One Node.js + Playwright project with independently selected tasks:
 
 | Task | Command | Availability |
 | --- | --- | --- |
-| ERP employee deactivation | `npm start -- --partner "PARTNER"` or add `--task erp-deactivation` | Existing staging workflow; `--apply` enables staging saves. |
+| ERP employee deactivation | `npm start -- --erp-code 40057` or add `--task erp-deactivation` | Partner and employees from the Procare API; `--apply` enables CoreHR saves. |
 | Deposit refundability | `npm start -- --task deposit-refundability --manual --tenant north --username USERNAME` | Live preview; `--apply` saves and verifies eligible deposits without Sheets. `--demo` remains available. |
 | Workforce Sales group access | `npm start -- --task workforce-access --username USERNAME --tenant both --action grant` | Grant/remove with `--action`; preview by default, `--apply` saves and verifies. |
 | Procare subscriber synchronization | `npm start -- --task procare-subscriber-synchronization --workbook /path/to/users.xlsx` | North production; preview by default, `--apply` after review. |
@@ -36,17 +36,17 @@ For branch creation, merging, and rollbacks, see [branching and recovery](docs/b
 Staging remains the default. Production Procare has two tenants (North and South); CoreHR has one. To run against production:
 
 1. Fill the addresses in `config/production.json`: `origins.procare.north`, `origins.procare.south` and `origins.corehr` (for example `https://procare.example.in`, no path). A run stops before opening a browser while the selected tenant's Procare URL or the CoreHR URL is empty, invalid or points at staging.
-2. Fill `PROCARE_PROD_NORTH_USERNAME` / `_PASSWORD`, `PROCARE_PROD_SOUTH_USERNAME` / `_PASSWORD` and `COREHR_PROD_USERNAME` / `_PASSWORD` in the local `.env`. Staging credentials are never used for production.
-3. CLI: `npm run login -- --environment production --tenant north`, then `npm start -- --environment production --tenant north --partner "PARTNER"` to preview, adding `--apply` to save. Use `--tenant south` for South partners.
+2. Fill `COREHR_PROD_USERNAME` / `_PASSWORD` and `PROCARE_API_TOKEN` in the local `.env`. Staging credentials are never used for production.
+3. CLI: `npm run login -- --environment production --tenant north`, then `npm start -- --environment production --tenant north --erp-code CODE` to preview, adding `--apply` to save. The tenant is sent to the Procare API; use `--tenant south` for South partners.
 4. Dashboard: choose **ERP employee deactivation**, environment **Live production** and **Procare tenant** North or South, run a preview, then **Confirm production deactivation**.
 
 Production uses separate browser profiles per tenant (`.state/profiles/production-*`), the production Auth0 origin `https://excitel.eu.auth0.com`, and the same partner-status, exact-username, single-save and verified-logout checks as staging. Reports record `environment: production`.
 
 A local Node.js + Playwright project for the workflow you described:
 
-1. Open staging Procare, authenticate, select Partners and search an exact partner name. Eligible partner statuses are **Terminated** and **Inactive**; Active and other statuses are rejected by the status check.
-2. Open that partner's Employees link, extracting the actual partner ID from its URL.
-3. Read usernames from the employee list, collect all pages and remove duplicate usernames.
+1. Call the Procare partner-details API (`POST {tenant, identity_id}`, `PROCARE_API_TOKEN` in `.env`) with the partner's numeric ERP Code. Exactly one partner must match and its status must be **Terminated** or **Inactive**; Active and other statuses stop the run. An optional expected partner name must match exactly.
+2. Require a complete list (`truncated` false and the employee count matching). Duplicate or invalid usernames stop the run.
+3. Keep only employees whose Procare status is **Active**; Inactive and Deleted employees are skipped and listed in the report. No Procare browser login is used.
 4. Open staging CoreHR and use **Partner Employees**, not the separate Employees screen.
 5. Search by Username, require an exact unique username and verify the opened record's identity.
 6. Open Permissions. Skip employees already Inactive. In dry-run mode, leave Active users unchanged.
@@ -55,7 +55,7 @@ A local Node.js + Playwright project for the workflow you described:
 9. Write per-user results, including already-inactive, not-found, failed and unprocessed users.
 10. Log out of CoreHR and Procare using their UI menus, verify that reopening each app requires login, and close both browsers.
 
-**ERP scope:** manual trigger, staging only. No Zendesk, Gmail, AI API, Joget, production switch, or database updates are included. No extra AI subscription/API key is needed to run this script.
+**ERP scope:** manual trigger from the CLI or dashboard. Zendesk triggers and the Joget follow-up are planned for this flow but not yet wired; no Gmail, AI API or database updates are included. No extra AI subscription/API key is needed to run this script.
 
 ## Validation status and known gaps
 
@@ -120,15 +120,15 @@ Normal task runs, including previews, sign out of both applications after saving
 
 ## 3. First run: preview only
 
-Replace the quoted placeholder with an exact partner name in staging:
+Replace the code with the partner's numeric ERP Code (`identity_id`) in staging. `--partner "NAME"` is an optional exact-name check:
 
 ```bash
-npm start -- --partner "EXACT STAGING PARTNER NAME"
+npm start -- --erp-code 40057
 ```
 
 This is a **dry run**: it opens records and reads statuses but never clicks the status edit control or Save.
 
-Employee collection prints the partner name/ID and collects every page automatically. No `NEXT`, `DONE`, or `COLLECT` input is needed in the default mode. The collected usernames and pagination evidence are saved to `employees.json`.
+The run prints the partner name, Procare ID and status, the Active employees it will check and the skipped ones. The API answer (partner, usernames, skipped employees and a dataset hash) is saved to `employees.json`. `node scripts/procare-api-probe.mjs --erp-code CODE` makes one read-only request to inspect the raw response.
 
 The script then checks each exact username in CoreHR and produces the report. Authentication and read/search requests may still use POST; dry run means no employee-status mutation by the automation, not a blanket network-level read-only account.
 
@@ -137,10 +137,10 @@ The script then checks each exact username in CoreHR and produces the report. Au
 After reviewing a successful dry run:
 
 ```bash
-npm start -- --partner "EXACT STAGING PARTNER NAME" --apply
+npm start -- --erp-code 40057 --apply
 ```
 
-The `--apply` flag authorizes staging status saves. The script recollects a fresh partner list and proceeds directly, with no `DEACTIVATE N STAGING` prompt. Without `--apply`, it remains a dry run. A normal production URL cannot be supplied on the command line. Automatic collection and configured/saved login can run without terminal input; manual login/MFA and explicitly selected guided pagination still need an interactive terminal.
+The `--apply` flag authorizes staging status saves. The script fetches a fresh partner list from the API and proceeds directly, with no `DEACTIVATE N STAGING` prompt. Without `--apply`, it remains a dry run. A normal production URL cannot be supplied on the command line. Configured/saved login can run without terminal input; manual CoreHR login/MFA still needs an interactive terminal.
 
 Active records receive at most **one Save attempt per run**. Already-inactive records do not receive any edit or Save. If persistence cannot be verified after a Save, the batch stops: that user is `SAVE_UNVERIFIED` and the remainder are `NOT_PROCESSED`.
 
@@ -152,7 +152,7 @@ Each run creates a private, timestamped `output/<run>/` folder:
 
 | File | Purpose |
 | --- | --- |
-| `employees.json` | Exact partner name/ID, source URL, unique usernames, page counts and collection time. |
+| `employees.json` | Partner name, Procare ID, ERP Code and status; Active usernames sent to CoreHR; skipped employees; totals and collection time. |
 | `report.csv` | One row per username, suitable for Excel/Sheets review. |
 | `report.json` | Same results plus counts and batch metadata. |
 | `logout.json` | Per-application logout verification and browser cleanup results, including when collection fails before a task report exists. |
@@ -179,7 +179,7 @@ Successful checks verify the **CoreHR status field**, not revocation of all acti
 
 ### Automatic logout
 
-The script keeps Procare's session available until the task finishes, saves the task results (or failure diagnostics), then attempts CoreHR and Procare logout before closing their browsers. The verified controls are Procare's profile menu → Logout and CoreHR's avatar menu → Logout. Their selectors are in each application's `logout` configuration.
+ERP deactivation opens only CoreHR (the Procare data comes from the API). The script saves the task results (or failure diagnostics), then attempts CoreHR logout before closing its browser. The verified control is CoreHR's avatar menu → Logout (Procare's profile menu → Logout is still configured for the Procare browser collector). Their selectors are in each application's `logout` configuration.
 
 Logout succeeds only when the allowed login screen is visible and reopening the application still requires login. Results appear in `logout.json` and `report.json` under `cleanup`: `SIGNED_OUT_VERIFIED`, `ALREADY_SIGNED_OUT`, or `LOGOUT_FAILED`. Browser-close failures are also recorded. A logout problem does not overwrite employee outcomes or the task's completion status; it prints a warning and returns exit code **3** if the task otherwise succeeded. Existing task failure exit codes take precedence. Review `cleanup` as well as the task status.
 
@@ -188,6 +188,8 @@ Cleanup is also attempted on handled task errors. Forced process termination, a 
 ## Configuring the remaining selectors
 
 Edit `config/staging.json`, not the workflow code.
+
+The Procare list and pagination sections below describe the browser collector in `src/procare.mjs`. ERP deactivation now gets its employees from the Procare API and no longer uses it.
 
 ### A non-table Procare employee list
 
@@ -244,7 +246,7 @@ Top-level navigation to other origins and POST/PUT/PATCH/DELETE-style requests t
 
 These are frontend/origin safeguards, not proof that the staging application's backend is correctly isolated. Validate its backend configuration before applying. The script does not bypass TLS checks, SSO/MFA or application permissions.
 
-Other controls: exact partner and username matching, verified pagination, an explicit `--apply` flag for writes, duplicate elimination, live status checks, local run lock, no blind Save retries, and checkpointed results. Identity/selector failures halt the batch; clearly missing or duplicate search matches are recorded and skipped. One actor should own the task during a run so a teammate is not changing the same records concurrently.
+Other controls: exact ERP Code match with an Inactive/Terminated partner, a complete API employee list, exact username matching, an explicit `--apply` flag for writes, duplicate elimination, live status checks, local run lock, no blind Save retries, and checkpointed results. Identity/selector failures halt the batch; clearly missing or duplicate search matches are recorded and skipped. One actor should own the task during a run so a teammate is not changing the same records concurrently.
 
 ## Troubleshooting
 

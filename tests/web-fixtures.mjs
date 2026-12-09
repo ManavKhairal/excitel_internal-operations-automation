@@ -16,7 +16,7 @@ export function deferred() {
 }
 export function requestBody(overrides = {}) {
   return { taskId: 'erp-deactivation', environment: 'staging', mode: 'preview',
-    input: { partner: 'Fixture Partner', pagination: 'auto' }, idempotencyKey: crypto.randomUUID(), ...overrides };
+    input: { erpCode: '40057', partner: 'Fixture Partner' }, idempotencyKey: crypto.randomUUID(), ...overrides };
 }
 export async function fixtureExecutor(job, { onEvent }) {
   await onEvent({ type: 'stage', stage: 'processing', message: 'Checking synthetic records', currentRecord: 'fixture.alpha' });

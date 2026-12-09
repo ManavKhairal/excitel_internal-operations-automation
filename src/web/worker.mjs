@@ -37,10 +37,10 @@ function webInput(taskId, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input) || typeof input.apply !== 'boolean') throw new StopError('INPUT', 'The worker requires validated task input.');
   if (taskId === 'erp-deactivation') {
     if (!['staging', 'production'].includes(input.environment)) throw new StopError('WRONG_ENVIRONMENT', 'ERP execution runs only in staging or production.');
-    if (typeof input.partner !== 'string' || !input.partner.trim() || input.partner.length > 200 || /[\u0000-\u001f<>]/.test(input.partner)) throw new StopError('INPUT', 'Provide an exact valid partner name.');
-    if (input.pagination !== 'auto') throw new StopError('INPUT', 'The dashboard uses automatic employee collection.');
+    if (typeof input.erpCode !== 'string' || !/^\d{1,12}$/.test(input.erpCode)) throw new StopError('INPUT', 'Provide a numeric ERP Code.');
+    if (input.partner !== undefined && (typeof input.partner !== 'string' || !input.partner.trim() || input.partner.length > 200 || /[\u0000-\u001f<>]/.test(input.partner))) throw new StopError('INPUT', 'Invalid expected partner name.');
     if (input.tenant !== undefined && !['north', 'south'].includes(input.tenant)) throw new StopError('INPUT', 'Invalid Procare tenant.');
-    if (Object.keys(input).some(key => !['partner', 'pagination', 'tenant', 'apply', 'environment'].includes(key))) throw new StopError('INPUT', 'Unsupported ERP worker input.');
+    if (Object.keys(input).some(key => !['erpCode', 'partner', 'tenant', 'apply', 'environment'].includes(key))) throw new StopError('INPUT', 'Unsupported ERP worker input.');
     return input;
   }
   if (taskId === 'deposit-refundability') {
