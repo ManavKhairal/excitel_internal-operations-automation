@@ -29,8 +29,6 @@ async function prepare({ partnerStatus = 'Inactive', apiFails = false, logoutFai
   await fs.mkdir(path.join(root, 'config'));
   const config = await testConfig();
   await fs.writeFile(path.join(root, 'config/staging.json'), JSON.stringify(config));
-  const production = JSON.parse(await fs.readFile(new URL('../config/production.json', import.meta.url), 'utf8'));
-  await fs.writeFile(path.join(root, 'config/production.json'), JSON.stringify({ ...config, origins: production.origins }));
   await fs.writeFile(path.join(root, '.env'), 'PROCARE_API_TOKEN=test-token\n');
   await fs.writeFile(path.join(root, 'src/browser.mjs'), `
     import fs from 'node:fs/promises';
@@ -111,15 +109,6 @@ for (const scenario of [
   });
 }
 
-test('CLI production run sends the selected tenant to the API', async () => {
-  const root = await prepare();
-  try {
-    await run(process.execPath, [cli(root), '--environment', 'production', '--tenant', 'south', '--erp-code', '40057'], { timeout: 20000 });
-    assert.equal((await readJson(path.join(root, 'api-request.json'))).tenant, 'south');
-    assert.match((await outputOf(root)).name, /-production-south-erp-40057$/);
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
-});
-
 test('CLI logout failure preserves successful employee results', async () => {
   const root = await prepare({ logoutFails: true });
   try {
@@ -175,8 +164,8 @@ test('CLI argument checks fail before any request or browser', async () => {
     for (const [args, pattern] of [
       [[], /INVALID_ERP_CODE/],
       [['--erp-code', 'TestDani Stage'], /ERP Code must be a number/],
-      [['--erp-code', '40057', '--tenant', 'north'], /WRONG_ENVIRONMENT/],
-      [['--environment', 'production', '--erp-code', '40057'], /TENANT_REQUIRED/],
+      [['--erp-code', '40057', '--tenant', 'north'], /tenant/],
+      [['--environment', 'production', '--erp-code', '40057'], /environment/],
       [['--erp-code', '40057', '--pagination', 'auto'], /pagination/]
     ]) {
       const error = await run(process.execPath, [cli(root), ...args], { timeout: 20000 }).catch(error => error);

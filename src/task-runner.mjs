@@ -27,32 +27,27 @@ async function readConfig(root, filename, positiveKeys) {
 // The caller may already own the shared filesystem lock (the web manager does).
 // Output paths and settings are server-side values, never browser-supplied paths.
 export async function runTask(taskId, input, {
-  root = defaultRoot, outputDir, ask, onEvent = async () => {}, lockHeld = false, settings = {}, openWorkforceSession, openDepositSession, openSyncSession, approvedDeposits
+  root = defaultRoot, outputDir, ask, onEvent = async () => {}, lockHeld = false, settings = {}, openWorkforceSession, openDepositSession, approvedDeposits
 } = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new StopError('INPUT', 'Task input must be an object.');
   if (input.apply !== undefined && typeof input.apply !== 'boolean') throw new StopError('INPUT', 'Apply must be true or false.');
-  const context = { root, outputDir, ask, onEvent, lockHeld, settings, openWorkforceSession, openDepositSession, openSyncSession, approvedDeposits };
+  const context = { root, outputDir, ask, onEvent, lockHeld, settings, openWorkforceSession, openDepositSession, approvedDeposits };
   if (taskId === 'erp-deactivation') return runErp(input, context);
   if (taskId === 'deposit-refundability') return runDeposit(input, context);
   if (taskId === 'workforce-access') return runWorkforce(input, context);
-  if (taskId === 'procare-subscriber-synchronization') return runProcareSync(input, context);
   throw new StopError('UNKNOWN_TASK', 'Unknown automation task.');
 }
 
 async function runErp(input, { root, outputDir: requestedOutput, ask, onEvent, lockHeld, settings }) {
   const args = { ...input, apply: input.apply === true };
-  const environment = args.environment ?? 'staging';
-  if (!['staging', 'production'].includes(environment)) throw new StopError('WRONG_ENVIRONMENT', 'ERP environment must be staging or production.');
-  const tenant = args.tenant || undefined;
-  if (environment === 'production' && !['north', 'south'].includes(tenant)) throw new StopError('TENANT_REQUIRED', 'Production ERP runs need --tenant north or --tenant south (the Procare tenant).');
-  if (environment === 'staging' && tenant !== undefined) throw new StopError('WRONG_ENVIRONMENT', 'Staging ERP uses the staging Procare tenant. Omit the tenant for staging.');
+  const environment = 'staging';
+  if ((args.environment ?? environment) !== environment) throw new StopError('WRONG_ENVIRONMENT', 'ERP runs against staging only.');
+  if (args.tenant !== undefined) throw new StopError('WRONG_ENVIRONMENT', 'Staging ERP uses the staging Procare tenant. Omit the tenant.');
   delete args.environment; delete args.tenant;
   const erpCode = args['login-only'] ? undefined : validateIdentityId(args.erpCode);
-  const apiTenant = environment === 'production' ? tenant : 'staging';
-  const config = await readConfig(root, `${environment}.json`, ['timeoutMs', 'searchTimeoutMs', 'resultSettleMs', 'maxEmployees', 'maxPages']);
+  const apiTenant = 'staging';
+  const config = await readConfig(root, 'staging.json', ['timeoutMs', 'searchTimeoutMs', 'resultSettleMs', 'maxEmployees', 'maxPages']);
   config.environment = environment;
-  if (environment === 'production') config.tenant = tenant;
-  // Fails before any browser opens if a production URL is missing or invalid.
   const origins = erpOrigins(config);
   if (typeof settings.screenshots === 'boolean') config.screenshots = settings.screenshots;
   await loadEnvironment(root);
@@ -63,7 +58,7 @@ async function runErp(input, { root, outputDir: requestedOutput, ask, onEvent, l
   const persist = async () => { await saveReport(outputDir, report); await onEvent({ type: 'checkpoint' }); };
   try {
     if (!lockHeld) releaseLock = await acquireLock(path.join(root, '.state'));
-    console.log(`\nENVIRONMENT: ${environment.toUpperCase()}${tenant && environment === 'production' ? ` (${tenant.toUpperCase()} Procare)` : ''}\nMODE: ${args.apply ? 'APPLY - status saves enabled by --apply' : 'DRY RUN - no status changes'}\nProcare: partner-details API (tenant ${apiTenant}, no browser login)\nCoreHR: ${origins.corehr}\n`);
+    console.log(`\nENVIRONMENT: ${environment.toUpperCase()}\nMODE: ${args.apply ? 'APPLY - status saves enabled by --apply' : 'DRY RUN - no status changes'}\nProcare: partner-details API (tenant ${apiTenant}, no browser login)\nCoreHR: ${origins.corehr}\n`);
     if (args['login-only']) {
       for (const kind of ['corehr']) {
         await stage('authenticating', `Opening ${kind} and checking its ${environment} session.`);
@@ -74,7 +69,7 @@ async function runErp(input, { root, outputDir: requestedOutput, ask, onEvent, l
         await active.close(); sessions.pop(); active = null;
       }
     } else {
-      outputDir = requestedOutput || path.join(root, 'output', `${timestamp()}-${environment === 'production' ? `production-${tenant}-` : ''}erp-${safeName(erpCode)}`);
+      outputDir = requestedOutput || path.join(root, 'output', `${timestamp()}-erp-${safeName(erpCode)}`);
       await privateDir(outputDir);
       await stage('collecting', `Getting partner status and employees for ERP Code ${erpCode} from the Procare API.`);
       const response = await fetchPartnerDetails({
@@ -90,7 +85,7 @@ async function runErp(input, { root, outputDir: requestedOutput, ask, onEvent, l
       console.log(`Employees in Procare: ${manifest.totals.listed}; Active (sent to CoreHR): ${manifest.totals.active}; skipped: ${manifest.totals.skipped}`);
       for (const skipped of manifest.skipped) console.log(`  skipped ${skipped.username} (${skipped.status} in Procare)`);
       report = {
-        environment, ...(environment === 'production' ? { tenant } : {}), mode: args.apply ? 'apply' : 'dry-run', source: 'procare-api', partner: manifest.partner, skipped: manifest.skipped,
+        environment, mode: args.apply ? 'apply' : 'dry-run', source: 'procare-api', partner: manifest.partner, skipped: manifest.skipped,
         collectedAt: manifest.collectedAt, startedAt: new Date().toISOString(), finishedAt: null,
         status: 'IN_PROGRESS',
         results: manifest.usernames.map(username => ({ username, outcome: 'NOT_PROCESSED', message: 'Not started.' }))
@@ -308,72 +303,6 @@ async function runWorkforce(input, { root, outputDir, ask, onEvent, lockHeld, se
     for (const result of report.results) console.log(`${result.username} / ${result.tenant}: ${result.outcome}${result.message ? ' — ' + result.message : ''}`);
     console.log(`Logout: ${report.cleanup.logout}; reports: ${directory}`);
     if (report.error) console.error(`${report.error.code}: ${report.error.message}`);
-    return { report, outputDir: directory, exitCode: report.status === 'COMPLETED_WITH_EXCEPTIONS' ? 2 : 0 };
-  } catch (error) {
-    await writeJson(path.join(directory, 'error.json'), { code: error.code || 'FAILED', message: firstLine(error) }).catch(() => {});
-    throw error;
-  } finally { if (releaseLock) await releaseLock(); }
-}
-
-export async function saveSyncReport(directory, report) {
-  await writeJson(path.join(directory, 'report.json'), report);
-  const fields = ['username', 'subscriberId', 'outcome', 'syncAttempted', 'requestDispatched', 'finishedAt', 'message'];
-  await fs.writeFile(path.join(directory, 'report.csv'),
-    [fields.join(','), ...report.results.map(result => fields.map(field => csvCell(field === 'message' ? result.error?.message : result[field])).join(','))].join('\n') + '\n', { mode: 0o600 });
-}
-
-// Dashboard path for North or South production Procare subscriber synchronization.
-// The CLI keeps its own sheet/workbook entry point in subscriber-sync-cli.mjs.
-async function runProcareSync(input, { root, outputDir, onEvent, lockHeld, settings, openSyncSession }) {
-  const { validateSyncInput, runSubscriberSync, dashboardSyncSnapshot } = await import('./tasks/procare-subscriber-synchronization.mjs');
-  const { validateSyncConfig, createProcareSyncSession, PROCARE_SYNC } = await import('./integrations/procare-subscriber-sync.mjs');
-  const config = await readConfig(root, 'procare-subscriber-synchronization.json', ['timeoutMs', 'maxUsers']);
-  if (input.environment !== undefined && input.environment !== 'production') throw new StopError('WRONG_ENVIRONMENT', 'Subscriber synchronization runs only against production Procare.');
-  if (Object.keys(input).some(key => !['usernames', 'apply', 'environment', 'tenant'].includes(key))) throw new StopError('INPUT', 'Unsupported synchronization input.');
-  const tenant = input.tenant ?? 'north';
-  if (!Object.hasOwn(PROCARE_SYNC.origins, tenant)) throw new StopError('INPUT', 'Choose the North or South Procare tenant.');
-  Object.assign(config, { tenant, origin: PROCARE_SYNC.origins[tenant] });
-  validateSyncConfig(config);
-  const tenantName = tenant === 'south' ? 'South' : 'North';
-  const apply = input.apply === true;
-  const snapshot = dashboardSyncSnapshot(input.usernames, undefined, tenant);
-  const request = validateSyncInput(snapshot, config.maxUsers);
-  if (apply && !config.liveUiReviewed) throw new StopError('SYNC_UI_NOT_REVIEWED', 'Production synchronization awaits the first reviewed preview.');
-  if (typeof settings.screenshots === 'boolean') config.screenshots = settings.screenshots;
-  await loadEnvironment(root);
-  // The production Procare login is shared with the ERP flow; PROCARE_SYNC_* overrides it when set.
-  const prefix = `PROCARE_PROD_${tenant.toUpperCase()}`;
-  const credentials = { username: process.env.PROCARE_SYNC_USERNAME || process.env[`${prefix}_USERNAME`], password: process.env.PROCARE_SYNC_PASSWORD || process.env[`${prefix}_PASSWORD`] };
-  if (!openSyncSession && (!credentials.username || !credentials.password)) throw new StopError('LOGIN_CONFIG', `Fill ${prefix}_USERNAME and ${prefix}_PASSWORD in the local .env.`);
-  const releaseLock = lockHeld ? null : await acquireLock(path.join(root, '.state'));
-  const directory = outputDir || path.join(root, 'output', `${timestamp()}-procare-sync-${safeName(request.usernames[0])}`);
-  const stage = (name, message, currentRecord) => onEvent({ type: 'stage', stage: name, message, ...(currentRecord ? { currentRecord } : {}) });
-  try {
-    await privateDir(directory);
-    console.log(`MODE: ${apply ? 'APPLY' : 'PREVIEW'} — ${request.usernames.length} unique ${tenantName} subscriber(s).`);
-    // Wrap session operations to emit genuine stages without changing the workflow.
-    const openSession = async () => {
-      await stage('authenticating', `Opening ${tenantName} production Procare and signing in.`);
-      const session = openSyncSession ? await openSyncSession() : await createProcareSyncSession(config, credentials, { apply, directory });
-      // Every call keeps the real session as `this`, so its request guard state is unchanged.
-      return {
-        ensureLogin: () => session.ensureLogin(),
-        findSubscriber: async username => { await stage('processing', 'Searching for the exact subscriber and opening the profile.', username); return session.findSubscriber(username); },
-        prepareSynchronization: async (subscriber, onDispatch) => {
-          const synchronizeOnce = await session.prepareSynchronization(subscriber, onDispatch);
-          return async () => { await stage('saving', 'Pressing Synchronize once and verifying the Procare response.', subscriber.username); return synchronizeOnce(); };
-        },
-        diagnostics: session.diagnostics ? () => session.diagnostics() : undefined,
-        logout: async () => { await stage('cleanup', 'Signing out of Procare and verifying logout.'); return session.logout(); },
-        close: () => session.close(),
-        get audit() { return session.audit; },
-        get blocked() { return session.blocked; }
-      };
-    };
-    const report = await runSubscriberSync(snapshot, { config, apply, openSession,
-      checkpoint: async value => { await saveSyncReport(directory, value); await onEvent({ type: 'checkpoint' }); } });
-    for (const result of report.results) console.log(`${result.username}: ${result.outcome}${result.error ? ' — ' + result.error.message : ''}`);
-    console.log(`Logout: ${report.cleanup.logout}; reports: ${directory}`);
     return { report, outputDir: directory, exitCode: report.status === 'COMPLETED_WITH_EXCEPTIONS' ? 2 : 0 };
   } catch (error) {
     await writeJson(path.join(directory, 'error.json'), { code: error.code || 'FAILED', message: firstLine(error) }).catch(() => {});

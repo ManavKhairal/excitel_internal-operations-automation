@@ -12,7 +12,7 @@ export async function main(argv = process.argv.slice(2)) {
     'input-file': { type: 'string' }, workbook: { type: 'string' }, limit: { type: 'string' }, apply: { type: 'boolean', default: false }, help: { type: 'boolean', default: false }
   }, strict: true });
   if (args.help) {
-    console.log(`North production Procare subscriber synchronization (visible browser).
+    console.log(`Staging Procare subscriber synchronization (visible browser).
 
 Preview the users read from the specified Google Sheet:
   npm start -- --task procare-subscriber-synchronization --input-file .state/procare-sync-users.json
@@ -26,8 +26,10 @@ backs up the workbook, skips SYNCHRONIZED entries and stops on uncertain attempt
 Preview never changes the workbook. Keep the workbook closed during apply.
 JSON input is a private snapshot with tenant, source metadata and exact usernames;
 JSON mode does not update the source sheet.
-Credentials: PROCARE_SYNC_USERNAME and PROCARE_SYNC_PASSWORD in local .env.
-Preview performs no synchronization. Apply requires reviewed production UI.
+Credentials: PROCARE_SYNC_USERNAME and PROCARE_SYNC_PASSWORD in local .env, or the
+staging PROCARE_USERNAME and PROCARE_PASSWORD when those are empty.
+Preview performs no synchronization. Apply requires liveUiReviewed=true in
+config/procare-subscriber-synchronization.json after a reviewed staging preview.
 Each exact subscriber is synchronized at most once per run; an uncertain
 response stops the batch. Inspect reports before restarting an interrupted run.`);
     return;
@@ -44,10 +46,10 @@ response stops the batch. Inspect reports before restarting an interrupted run.`
     snapshot = { ...snapshot, usernames: snapshot.usernames.slice(0, limit) };
   }
   const input = validateSyncInput(snapshot, config.maxUsers);
-  if (args.apply && !config.liveUiReviewed) throw new StopError('SYNC_UI_NOT_REVIEWED', 'Production synchronization awaits the first reviewed preview.');
+  if (args.apply && !config.liveUiReviewed) throw new StopError('SYNC_UI_NOT_REVIEWED', 'Staging synchronization awaits the first reviewed preview (set liveUiReviewed to true afterwards).');
   process.loadEnvFile(path.join(root, '.env'));
-  const credentials = { username: process.env.PROCARE_SYNC_USERNAME, password: process.env.PROCARE_SYNC_PASSWORD };
-  if (!credentials.username || !credentials.password) throw new StopError('LOGIN_CONFIG', 'Fill PROCARE_SYNC_USERNAME and PROCARE_SYNC_PASSWORD in the local .env.');
+  const credentials = { username: process.env.PROCARE_SYNC_USERNAME || process.env.PROCARE_USERNAME, password: process.env.PROCARE_SYNC_PASSWORD || process.env.PROCARE_PASSWORD };
+  if (!credentials.username || !credentials.password) throw new StopError('LOGIN_CONFIG', 'Fill PROCARE_SYNC_USERNAME and PROCARE_SYNC_PASSWORD (or PROCARE_USERNAME and PROCARE_PASSWORD) in the local .env.');
   const release = await acquireLock(path.join(root, '.state'));
   const directory = path.join(root, 'output', `${timestamp()}-procare-sync-${safeName(input.usernames[0])}`);
   const loggedOutcomes = new Map();
@@ -67,7 +69,7 @@ response stops the batch. Inspect reports before restarting an interrupted run.`
   try {
     await privateDir(directory);
     if (workbook && args.apply) console.log(`Workbook backup: ${await workbook.backup(directory)}`);
-    console.log(`MODE: ${args.apply ? 'APPLY' : 'PREVIEW'} — ${input.usernames.length} unique North subscriber(s).`);
+    console.log(`MODE: ${args.apply ? 'APPLY' : 'PREVIEW'} — ${input.usernames.length} unique staging subscriber(s).`);
     const report = await runSubscriberSync(snapshot, { config, apply: args.apply, checkpoint: save,
       openSession: () => createProcareSyncSession(config, credentials, { apply: args.apply, directory }) });
     console.log(`Logout: ${report.cleanup.logout}; reports: ${directory}`);

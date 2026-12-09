@@ -1,18 +1,10 @@
 # Procare subscriber synchronization
 
-This is a separate task for North production Procare, using a reviewed username list. ERP, deposit and Workforce tasks keep their own configuration and credentials.
+This is a separate task for staging Procare (`https://procare-del-prerelease.north.excitel.in`, Auth0 `excitel-prerelease`), using a reviewed username list. The GUI copy of this project runs the same task against North/South production. ERP, deposit and Workforce tasks keep their own configuration and credentials.
 
 ## Current validation
 
-The production sign-in page and application routes were reviewed, and prior authenticated runs produced verified synchronization responses. The checked-in configuration sets `liveUiReviewed` to `true`, so `--apply` can send production synchronization requests. Preview each new batch, confirm its source and exact usernames, and inspect the prior report before restarting an interrupted run. An offline test suite also covers the UI workflow and request guard. Branch cleanup did not execute the live task.
-
-## Dashboard
-
-Run `npm run web`, sign in, open **Run task** and select **Procare subscriber synchronization**. The only environment is **Live production — North Procare**. Paste up to 100 exact usernames, one per line, and choose **Run preview**. Preview searches and opens each subscriber without synchronizing. After reviewing the results, choose **Review & apply**, tick the acknowledgement and choose **Confirm live synchronization**. Apply searches every username again, presses Synchronize once per found subscriber, verifies the response and signs out. Reports are downloadable as JSON/CSV.
-
-To skip the preview, set **Run mode** to **Run now — skip preview and apply** and choose **Run now**. A confirmation dialog lists the usernames; tick the acknowledgement and choose **Confirm live synchronization** to start the real synchronization immediately. The run still searches each subscriber, presses Synchronize at most once, verifies the response and stops on an uncertain result. The execution is labelled **Apply (no preview)**. Only this task offers Run now; other dashboard tasks still require a preview.
-
-The dashboard needs `PROCARE_SYNC_USERNAME` and `PROCARE_SYNC_PASSWORD` in `.env`. It does not read or update Excel workbooks or Google Sheets; use the CLI `--workbook` option for workbook batches and Status tracking.
+The request guard, routes and API prefix (`/api/index_dev.php/`) were reviewed on production Procare. This copy points the task at staging and sets `liveUiReviewed` to `false`, so `--apply` is refused until a staging preview has been run and reviewed. If staging uses a different API prefix, the guard blocks the request and the preview stops; nothing is synchronized. After a clean staging preview, set `liveUiReviewed` to `true` in `config/procare-subscriber-synchronization.json` to allow `--apply`.
 
 ## Credentials
 
@@ -23,7 +15,7 @@ PROCARE_SYNC_USERNAME=
 PROCARE_SYNC_PASSWORD=
 ```
 
-The task reads only these fields. It does not use staging Procare credentials as a fallback. Enter passwords locally, not in chat or `.env.example`.
+When these are empty, the task uses the staging `PROCARE_USERNAME` / `PROCARE_PASSWORD` login. Enter passwords locally, not in chat or `.env.example`.
 
 ## Sheet input
 
@@ -74,7 +66,7 @@ Preview searches and opens profiles without synchronization. The browser remains
 
 ## Workflow and verification
 
-1. Sign in to the supplied North production Procare application using its reviewed production Auth0 origin.
+1. Sign in to staging Procare using its reviewed staging Auth0 origin.
 2. Click Subscribers and fill `UserID or #Number` with the username.
 3. Wait for the completed search response for that exact input. Require a complete result set and a unique exact username; do not select a person using their display name alone.
 4. Click the exact username's row. Verify the opened route, username, subscriber ID, ERP subscriber ID, synchronization permission and enabled button.

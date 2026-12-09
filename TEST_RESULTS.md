@@ -1,5 +1,7 @@
 # Current validation: GitHub `main` merged into the dashboard branch (2026-11-03)
 
+> Note: this file records history from the GUI copy of the project (dashboard, production ERP). This command-line copy has no dashboard and runs ERP and subscriber synchronization against staging; see README.md.
+
 `origin/feature/deposit-refundability`, `origin/feature/procare-subscriber-synchronization` and `origin/main` were merged into the dashboard/Workforce line. The local deposit, Workforce, dispatcher and dashboard code already contained the bidirectional deposit logic, so conflicts kept the local superset. New from GitHub: the Procare subscriber synchronization task (CLI only; not yet in the dashboard catalog), its workbook docs, `docs/branching.md` and CLI help entries.
 
 `npm run check` and `git diff --check` passed. The full offline `npm test` suite passed **182 tests, 0 failures** (the previous 163 plus 19 Procare/workbook tests). `--help` was checked for all four tasks through the dispatcher. No live automation was run.

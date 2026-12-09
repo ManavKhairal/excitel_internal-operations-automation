@@ -1,32 +1,25 @@
 # Architecture
 
-The repository is a Node.js ES-module modular monolith. A buildless local dashboard and the existing CLI share the same orchestration and browser task implementation.
+The repository is a Node.js ES-module modular monolith driven from the command line. A separate GUI copy of this project adds a local dashboard on top of the same task code; this copy has no dashboard.
 
 ```text
-Browser dashboard (web/)
+CLI (src/cli.mjs -> src/task-registry.mjs -> *-cli.mjs wrappers)
        |
-Local authenticated HTTP API (src/web/server.mjs)
-       |
-ExecutionManager — validation, approval, lock, lifecycle, audit
-       |
-Fixed worker process -> runTask (src/task-runner.mjs)
-                         /                    \
-               ERP staging       Deposit offline demo       Workforce staging
-             Procare + CoreHR   task + sheet/DB adapters    Portal + Workforce
-                         \                 |                 /
-                   existing output/<run>/ reports
+runTask (src/task-runner.mjs): config, .env, shared lock, reports
+      /              |                  |                     \
+ERP staging     Deposit            Workforce staging     Procare subscriber sync
+Procare API +   phpMyAdmin         Portal + Workforce    staging Procare
+CoreHR          (manual / demo)                          (own CLI entry point)
+      \              |                  |                     /
+                 private output/<run>/ reports
 
-CLI (src/cli.mjs -> registry -> CLI wrappers) -> same runTask
+Zendesk webhook (scripts/zendesk-serve.mjs) -> task CLI as a child process -> report.json -> reply / note
 ```
 
-`src/task-registry.mjs` defines task selection and UI metadata. `src/erp-cli.mjs`, `src/deposit-cli.mjs` and `src/workforce-cli.mjs` retain CLI parsing and help. `src/task-runner.mjs` handles config loading, shared locking, session lifecycle, orchestration and report output without importing executable CLI side effects. ERP uses `src/procare.mjs`, `src/corehr.mjs` and `src/browser.mjs`. Deposit retains `src/tasks/deposit-refundability.mjs`, `src/integrations/` and `src/demo/`. Workforce uses its existing `src/tasks/workforce-access.mjs` and `src/integrations/workforce.mjs`.
+`src/task-registry.mjs` maps `--task` to a CLI wrapper. `src/erp-cli.mjs`, `src/deposit-cli.mjs` and `src/workforce-cli.mjs` parse arguments and call `runTask`; `src/subscriber-sync-cli.mjs` runs its workbook/sheet flow directly. Business safeguards stay in the adapters: exact identities, fixed origins, one Save attempt, checkpoints before writes, revalidation and verified logout.
 
-`src/web/validation.mjs` is the strict HTTP input boundary. `executions.mjs` serializes creation, binds single-use apply approval to normalized previews, supervises one worker, imports CLI history and persists lifecycle metadata. `reports.mjs` supplies record classifications, reliable counts, safe report projection and artifact allowlisting. `security.mjs` handles local tokens, redaction and request errors. `worker.mjs` bridges structured engine events and manual-login acknowledgements over IPC. No client can supply a shell command, executable, URL or arbitrary filesystem path.
+Every run takes `.state/run.lock`. A lock left by a process that no longer exists is cleared automatically on the next start.
 
-`web/app.mjs` renders dashboard, task library/forms, execution details, history, reports and settings. Polling reads actual engine checkpoints without changing task execution. A disconnected UI does not own or kill the worker. The Node server uses same-origin cookies, CSRF checks and loopback binding. Static serving is an exact allowlist, never the repository root.
+The Zendesk trigger (`src/integrations/zendesk-*.mjs`) verifies signed webhooks, keeps a per-ticket ledger in `.state/zendesk/jobs.json`, runs a task in preview mode and posts a reply or internal note only after reading the task's own report.
 
-Both entry points use `.state/run.lock`. Existing business safeguards remain in the adapters: exact identities, staging origin checks, one Save attempt, checkpoints before writes, revalidation and verified logout. Existing configuration stays in `config/`; credentials and browser profiles remain private. Joget is not implemented and is not a global workflow step.
-
-All tests use Node's test runner and offline Playwright fixtures. Browser UI and backend tests exercise the actual HTTP interface, plus the real offline deposit worker. There is no live company-system testing in the dashboard implementation effort.
-
-Known tradeoffs: file scanning rather than a history database; one trusted local operator; no unsafe cancellation/retry convenience; report-tail events bounded to 1,000; schema registrations require explicit backend validation. These keep the existing execution safety model intact while allowing more tasks.
+All tests use Node's test runner with offline Playwright fixtures and stand-in API responses; none contact company systems.

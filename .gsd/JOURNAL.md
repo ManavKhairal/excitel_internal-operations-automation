@@ -1,5 +1,7 @@
 # Debugging journal
 
+> Note: this file records history from the GUI copy of the project (dashboard, production ERP). This command-line copy has no dashboard and runs ERP and subscriber synchronization against staging; see README.md.
+
 ## 2026-10-31 — Workforce access dashboard integration
 
 The dashboard was committed on `feature/deposit-refundability` while Workforce access was already implemented on `feature/workforce-access`. Merged the dashboard into the Workforce branch and registered Workforce as the third UI task. The shared runner now serves both the Workforce CLI and the dashboard, preserving the existing tenant, action, staging, exact-user, request-guard, checkpoint and logout rules. The dashboard exposes explicit grant/removal and tenant selection, preview/apply, manual browser login prompts, progress, per-record results and CSV/JSON reports.

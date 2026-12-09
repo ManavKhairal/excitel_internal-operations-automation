@@ -287,7 +287,7 @@ export async function createPmaManual(tenant, config, credentials, { apply = fal
       liveWrites: apply, beforeQuery: query => queries.add(queryText(query)), assertClear,
       armSave: scope => { assertClear(); if (!apply || armed || used.has(scope.key)) throw new StopError('DUPLICATE_SAVE', 'This deposit cannot be saved again in this execution.'); armed = scope; } });
     if (!credentials.username || !credentials.password) {
-      if (!ask) throw new StopError('DATABASE_AUTH_REQUIRED', `Set PMA_${tenant.toUpperCase()}_USERNAME and PMA_${tenant.toUpperCase()}_PASSWORD in .env, or use dashboard interactive login.`);
+      if (!ask) throw new StopError('DATABASE_AUTH_REQUIRED', `Set PMA_${tenant.toUpperCase()}_USERNAME and PMA_${tenant.toUpperCase()}_PASSWORD in .env, or run from an interactive terminal to log in in the opened browser.`);
       await ask(`Log in to the ${tenant} phpMyAdmin browser using your database credentials, then continue. Do not edit deposit records manually during this run.`);
       adapter.assertOrigin();
       await uniqueVisible(page.locator('a').filter({ has: page.locator('img[alt="Log out"]') }), 'authenticated database logout', config.timeoutMs);

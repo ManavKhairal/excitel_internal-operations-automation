@@ -9,7 +9,7 @@ An email to the support address creates a ticket in Zendesk. A Zendesk trigger t
 If the task fails, the ticket is left unsolved and no reply is sent. Retries never rerun a completed task or send a second reply.
 
 - Zendesk account: `excitel-bss`
-- Branch: `feature/zendesk-email-trigger` (CLI project); `feature/erp-api-zendesk` (GUI project)
+- Branch: `feature/zendesk-email-trigger` (original); `feature/cli-from-gui` (this CLI copy); `feature/erp-api-zendesk` (GUI copy)
 
 ## Current status (2026-12-06)
 

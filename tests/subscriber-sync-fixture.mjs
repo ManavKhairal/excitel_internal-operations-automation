@@ -9,8 +9,8 @@ export async function syncFixture(browser, config, { apply = true, users = recor
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const events = [];
   let signedIn = false, saves = 0;
-  const nav = '<a href="/subscriber">Subscribers</a><div class="profile cpointer" onclick="document.querySelector(\'.dropdown\').hidden=false">Profile<div class="dropdown" hidden><a href="#" onclick="event.preventDefault();fetch(\'/api/index_dev.php/logout\',{method:\'POST\'}).then(()=>location.href=\'https://excitel.eu.auth0.com/login\')"><i class="fa-sign-out"></i>Logout</a></div></div>';
-  const login = '<form method="post" action="https://excitel.eu.auth0.com/login"><input name="username"><input name="password" type="password"><button name="submit">Log In</button></form>';
+  const nav = '<a href="/subscriber">Subscribers</a><div class="profile cpointer" onclick="document.querySelector(\'.dropdown\').hidden=false">Profile<div class="dropdown" hidden><a href="#" onclick="event.preventDefault();fetch(\'/api/index_dev.php/logout\',{method:\'POST\'}).then(()=>location.href=\'' + PROCARE_SYNC.auth + '/login\')"><i class="fa-sign-out"></i>Logout</a></div></div>';
+  const login = '<form method="post" action="' + PROCARE_SYNC.auth + '/login"><input name="username"><input name="password" type="password"><button name="submit">Log In</button></form>';
   const list = `${nav}<input placeholder="UserID or #Number"><table><tbody></tbody></table><script>
     document.querySelector('input').oninput=async function(){
       const query=this.value;

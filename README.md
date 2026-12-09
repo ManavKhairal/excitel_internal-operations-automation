@@ -1,16 +1,6 @@
 # Excitel internal operations automation
 
-## Central automation dashboard
-
-Run `npm run web` and open **http://127.0.0.1:4310**. In a second terminal, run
-`npm run web:token` to display the private local access token for sign-in.
-The dashboard provides schema-driven task forms, preview review and confirmed
-apply, live execution monitoring, existing CLI history, report downloads and
-non-sensitive settings. ERP and Workforce remain staging-only; deposit supports live manual usernames without Google Sheets, plus an offline demo; Procare subscriber synchronization runs against North production after preview and confirmation.
-The original CLI commands below continue to work and share the dashboard's run lock.
-
-See [installation, operation, recovery and adding tasks](docs/web-dashboard.md).
-Run `npm run test:web` for focused web tests, or `npm test` for all regressions.
+Command-line automation for recurring Software Support tasks. A separate GUI copy of this project (local dashboard, plus production ERP) shares the same task code; this copy has no dashboard and runs ERP and subscriber synchronization against staging only.
 
 One Node.js + Playwright project with independently selected tasks:
 
@@ -19,30 +9,19 @@ One Node.js + Playwright project with independently selected tasks:
 | ERP employee deactivation | `npm start -- --erp-code 40057` or add `--task erp-deactivation` | Partner and employees from the Procare API; `--apply` enables CoreHR saves. |
 | Deposit refundability | `npm start -- --task deposit-refundability --manual --tenant north --username USERNAME` | Live preview; `--apply` saves and verifies eligible deposits without Sheets. `--demo` remains available. |
 | Workforce Sales group access | `npm start -- --task workforce-access --username USERNAME --tenant both --action grant` | Grant/remove with `--action`; preview by default, `--apply` saves and verifies. |
-| Procare subscriber synchronization | `npm start -- --task procare-subscriber-synchronization --workbook /path/to/users.xlsx` | North production; preview by default, `--apply` after review. |
+| Procare subscriber synchronization | `npm start -- --task procare-subscriber-synchronization --workbook /path/to/users.xlsx` | Staging Procare; preview by default, `--apply` after a reviewed staging preview. |
 
-For deposits, select **Live deposits — manual input**, paste up to 20 exact usernames (one per line), choose **North / Delhi** or **South / Hyderabad**, and select the refundable target (**1** or **0**). Run preview, review the report, then confirm the live apply. This mode skips all Google Sheets reads and writes, verifies each saved deposit, logs out and saves local reports. See [deposit setup and rules](docs/deposit-refundability.md). No additional dependencies are required.
+For deposits, pass `--manual`, up to 20 exact `--username` values, `--tenant north` (Delhi) or `--tenant south` (Hyderabad) and the refundable target (`--refundable 1` or `0`). Run the preview, review the report, then rerun with `--apply`. This mode skips all Google Sheets reads and writes, verifies each saved deposit, logs out and saves local reports. See [deposit setup and rules](docs/deposit-refundability.md). No additional dependencies are required.
 
 The [Workforce task](docs/workforce-access.md) uses independent `WORKFORCE_USERNAME` / `WORKFORCE_PASSWORD` credentials. It grants or removes membership in the first Sales User Group in North, South or both tenants, preserves other members/settings, skips already-correct membership, verifies saved results and signs out. Use `--action grant` (the default) or explicit `--action remove`, with `--apply` for saves. Missing users are reported per tenant while processing continues in the other tenant.
 
-The [Procare subscriber synchronization task](docs/procare-subscriber-synchronization.md) reads exact North usernames from a reviewed sheet snapshot or Excel workbook. It uses separate production credentials, previews by default, and requires `--apply` to synchronize. It is also available in the dashboard for pasted usernames (up to 100 per run).
+The [Procare subscriber synchronization task](docs/procare-subscriber-synchronization.md) reads exact usernames from a reviewed sheet snapshot or Excel workbook and runs against staging Procare (`procare-del-prerelease`). It uses `PROCARE_SYNC_*` or the staging `PROCARE_*` login, previews by default, and requires `--apply` to synchronize. Apply stays refused until `liveUiReviewed` is set to `true` in `config/procare-subscriber-synchronization.json` after a reviewed staging preview.
 
 The [Zendesk email trigger](docs/zendesk-email-trigger.md) starts the automation from an email to the `excitel-bss` Zendesk. A Zendesk trigger calls a signed webhook (`npm run zendesk:serve`), which runs a task, then posts one reply and marks the ticket Solved only after the task is verified. It uses OAuth with `tickets:read`/`tickets:write`. Wired tasks: the no-op `test-echo` and a Workforce preview from an email body template, for the allowed requester only. The doc covers the full Zendesk setup, current status and next plan.
 
 For branch creation, merging, and rollbacks, see [branching and recovery](docs/branching.md).
 
 ## ERP employee deactivation
-
-### Production
-
-Staging remains the default. Production Procare has two tenants (North and South); CoreHR has one. To run against production:
-
-1. Fill the addresses in `config/production.json`: `origins.procare.north`, `origins.procare.south` and `origins.corehr` (for example `https://procare.example.in`, no path). A run stops before opening a browser while the selected tenant's Procare URL or the CoreHR URL is empty, invalid or points at staging.
-2. Fill `COREHR_PROD_USERNAME` / `_PASSWORD` and `PROCARE_API_TOKEN` in the local `.env`. Staging credentials are never used for production.
-3. CLI: `npm run login -- --environment production --tenant north`, then `npm start -- --environment production --tenant north --erp-code CODE` to preview, adding `--apply` to save. The tenant is sent to the Procare API; use `--tenant south` for South partners.
-4. Dashboard: choose **ERP employee deactivation**, environment **Live production** and **Procare tenant** North or South, run a preview, then **Confirm production deactivation**.
-
-Production uses separate browser profiles per tenant (`.state/profiles/production-*`), the production Auth0 origin `https://excitel.eu.auth0.com`, and the same partner-status, exact-username, single-save and verified-logout checks as staging. Reports record `environment: production`.
 
 A local Node.js + Playwright project for the workflow you described:
 
@@ -57,7 +36,7 @@ A local Node.js + Playwright project for the workflow you described:
 9. Write per-user results, including already-inactive, not-found, failed and unprocessed users.
 10. Log out of CoreHR and Procare using their UI menus, verify that reopening each app requires login, and close both browsers.
 
-**ERP scope:** manual trigger from the CLI or dashboard. Zendesk triggers and the Joget follow-up are planned for this flow but not yet wired; no Gmail, AI API or database updates are included. No extra AI subscription/API key is needed to run this script.
+**ERP scope:** manual trigger from the CLI, staging only. Zendesk triggers and the Joget follow-up are planned for this flow but not yet wired; no Gmail, AI API or database updates are included. No extra AI subscription/API key is needed to run this script.
 
 ## Validation status and known gaps
 

@@ -1,10 +1,11 @@
 import { chromium } from 'playwright';
 import { StopError, clean, disabled, exactPattern, uniqueVisible, waitFor, safeUrl, screenshot } from '../utils.mjs';
 
-export const PROCARE_SYNC = Object.freeze({ origin: 'https://procare-del.north.excitel.in',
-  origins: Object.freeze({ north: 'https://procare-del.north.excitel.in', south: 'https://procare-hyd.west.excitel.in' }), auth: 'https://excitel.eu.auth0.com', apiPrefix: '/api/index_dev.php/', syncRoute: 'synchronization/syncSubscriber' });
+// Staging Procare (North pre-release) only in this project.
+export const PROCARE_SYNC = Object.freeze({ origin: 'https://procare-del-prerelease.north.excitel.in',
+  origins: Object.freeze({ north: 'https://procare-del-prerelease.north.excitel.in' }), auth: 'https://excitel-prerelease.eu.auth0.com', apiPrefix: '/api/index_dev.php/', syncRoute: 'synchronization/syncSubscriber' });
 export function validateSyncConfig(config) {
-  if (config.environment !== 'production' || !Object.hasOwn(PROCARE_SYNC.origins, config.tenant) || config.origin !== PROCARE_SYNC.origins[config.tenant] || config.authOrigin !== PROCARE_SYNC.auth || config.apiPrefix !== PROCARE_SYNC.apiPrefix) throw new StopError('SYNC_ENVIRONMENT', 'Subscriber synchronization is configured only for the approved North or South production Procare application.');
+  if (config.environment !== 'staging' || !Object.hasOwn(PROCARE_SYNC.origins, config.tenant) || config.origin !== PROCARE_SYNC.origins[config.tenant] || config.authOrigin !== PROCARE_SYNC.auth || config.apiPrefix !== PROCARE_SYNC.apiPrefix) throw new StopError('SYNC_ENVIRONMENT', 'Subscriber synchronization is configured only for the approved staging Procare application.');
   for (const key of ['timeoutMs', 'maxUsers']) if (!Number.isInteger(config[key]) || config[key] < 1) throw new StopError('CONFIG', `Invalid ${key}.`);
   if (typeof config.headless !== 'boolean' || typeof config.liveUiReviewed !== 'boolean' || !Array.isArray(config.readRoutes)) throw new StopError('CONFIG', 'Invalid synchronization browser or reviewed route configuration.');
 }
@@ -36,7 +37,7 @@ export class ProcareSyncSession {
     this.audit = []; this.blocked = []; this.armed = null; this.used = new Set(); this.phase = 'login';
   }
   assertClear() { if (this.blocked.length) throw new StopError('BLOCKED_REQUEST', 'An unexpected request or dialog was blocked. Review the private report before continuing.'); }
-  assertApp() { this.assertClear(); if (new URL(this.page.url()).origin !== this.origin) throw new StopError('WRONG_APPLICATION', `Expected ${this.config.tenant === 'south' ? 'South' : 'North'} production Procare.`); }
+  assertApp() { this.assertClear(); if (new URL(this.page.url()).origin !== this.origin) throw new StopError('WRONG_APPLICATION', 'Expected staging Procare.'); }
   isResponse(response, route, subscriberId) {
     const url = new URL(response.url());
     return url.origin === this.origin && url.pathname === PROCARE_SYNC.apiPrefix + route && (!subscriberId || requestParams(response.request()).get('subscriberId') === subscriberId);
@@ -51,13 +52,13 @@ export class ProcareSyncSession {
   }
   async ensureLogin() {
     await this.page.goto(this.origin + '/', { waitUntil: 'domcontentloaded' });
-    await waitFor(async () => await this.page.locator('a[href="/subscriber"]').isVisible() || await this.page.locator('input[name="password"]').isVisible(), { timeoutMs: this.config.timeoutMs, description: 'production Procare login or sidebar' });
+    await waitFor(async () => await this.page.locator('a[href="/subscriber"]').isVisible() || await this.page.locator('input[name="password"]').isVisible(), { timeoutMs: this.config.timeoutMs, description: 'staging Procare login or sidebar' });
     if (!await this.page.locator('a[href="/subscriber"]').isVisible()) {
-      if (new URL(this.page.url()).origin !== PROCARE_SYNC.auth) throw new StopError('LOGIN_ORIGIN', 'Production credentials may only be entered on the reviewed Procare sign-in origin.');
-      if (!this.credentials.username || !this.credentials.password) throw new StopError('LOGIN_CONFIG', `Fill PROCARE_PROD_${String(this.config.tenant).toUpperCase()}_USERNAME and PROCARE_PROD_${String(this.config.tenant).toUpperCase()}_PASSWORD in the local .env.`);
-      await (await uniqueVisible(this.page.locator('input[name="username"]'), 'production username', this.config.timeoutMs)).fill(this.credentials.username);
-      await (await uniqueVisible(this.page.locator('input[name="password"]'), 'production password', this.config.timeoutMs)).fill(this.credentials.password);
-      await (await uniqueVisible(this.page.locator('button[name="submit"]'), 'production login', this.config.timeoutMs)).click();
+      if (new URL(this.page.url()).origin !== PROCARE_SYNC.auth) throw new StopError('LOGIN_ORIGIN', 'Credentials may only be entered on the reviewed staging Procare sign-in origin.');
+      if (!this.credentials.username || !this.credentials.password) throw new StopError('LOGIN_CONFIG', 'Fill PROCARE_SYNC_USERNAME and PROCARE_SYNC_PASSWORD (or PROCARE_USERNAME and PROCARE_PASSWORD) in the local .env.');
+      await (await uniqueVisible(this.page.locator('input[name="username"]'), 'staging username', this.config.timeoutMs)).fill(this.credentials.username);
+      await (await uniqueVisible(this.page.locator('input[name="password"]'), 'staging password', this.config.timeoutMs)).fill(this.credentials.password);
+      await (await uniqueVisible(this.page.locator('button[name="submit"]'), 'staging login', this.config.timeoutMs)).click();
     }
     await uniqueVisible(this.page.locator('a[href="/subscriber"]'), 'Subscribers navigation', this.config.timeoutMs);
     this.assertApp(); this.phase = 'read';
@@ -147,7 +148,7 @@ export class ProcareSyncSession {
       if (!await control.isVisible()) await (await uniqueVisible(this.page.locator('.profile.cpointer'), 'profile menu', this.config.timeoutMs)).click();
       await (await uniqueVisible(control, 'Procare logout', this.config.timeoutMs)).click();
     }
-    await waitFor(login, { timeoutMs: this.config.timeoutMs, description: 'logged-out production login form' });
+    await waitFor(login, { timeoutMs: this.config.timeoutMs, description: 'logged-out staging login form' });
     await this.page.goto(this.origin + '/', { waitUntil: 'domcontentloaded' });
     await waitFor(login, { timeoutMs: this.config.timeoutMs, description: 'login required after reopening Procare' });
     return already ? 'ALREADY_SIGNED_OUT' : 'SIGNED_OUT_VERIFIED';
@@ -194,7 +195,7 @@ export async function installSyncGuard(context, session) {
 }
 export async function createProcareSyncSession(config, credentials, options = {}) {
   validateSyncConfig(config);
-  if (options.apply && !config.liveUiReviewed) throw new StopError('SYNC_UI_NOT_REVIEWED', 'Run and review a production preview before enabling Synchronize.');
+  if (options.apply && !config.liveUiReviewed) throw new StopError('SYNC_UI_NOT_REVIEWED', 'Run and review a staging preview, then set liveUiReviewed to true, before enabling Synchronize.');
   const browser = await chromium.launch({ headless: config.headless, slowMo: config.slowMo });
   try {
     const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false, viewport: { width: 1440, height: 1000 } });

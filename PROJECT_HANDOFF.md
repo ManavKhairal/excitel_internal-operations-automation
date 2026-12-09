@@ -1,5 +1,7 @@
 # Project handoff — internal operations automation
 
+> Note: this file records history from the GUI copy of the project (dashboard, production ERP). This command-line copy has no dashboard and runs ERP and subscriber synchronization against staging; see README.md.
+
 Last updated: **31 October 2026**, Asia/Kolkata.
 
 This is the resume point for the project. The Workforce and centralized dashboard branches have been combined in this development copy. The historical operational evidence below remains scoped to the approvals recorded at the time; save behavior is tested with offline fixtures. The manual-deposit integration also passed read-only login, column, exact-lookup and logout checks against both live tenant sites, with zero deposit saves and zero Sheets requests.
