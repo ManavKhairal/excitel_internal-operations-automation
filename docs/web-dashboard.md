@@ -1,6 +1,6 @@
 # Local automation dashboard
 
-The dashboard is a local, authenticated interface to this repository's automation engine. ERP and Workforce operations remain staging-only. Deposit refundability supports **live manual input without Google Sheets**, with refundable targets `0` and `1`, and a separate offline demo. No Zendesk, AI, or global Joget step is added.
+The dashboard is a local, authenticated interface to this repository's automation engine. ERP and Workforce operations remain staging-only. Deposit refundability supports **live manual input without Google Sheets**, with refundable targets `0` and `1`, and a separate offline demo. The separate [Zendesk email trigger](zendesk-email-trigger.md) runs from its own webhook server, not the dashboard. No AI or Joget step is added.
 
 ## Install and start
 
@@ -82,7 +82,7 @@ The system stays one application. A future task needs these explicit backend reg
 5. Use the existing report schema where possible. If introducing outcomes or fields, extend `src/web/reports.mjs` deliberately so record counts, cleanup and permitted downloads remain accurate. New schemas must not expose session/credential material.
 6. Add safe offline tests for dispatch, validation, preview/apply rules, checkpoints, cleanup and browser UI flow. Keep the shared lock and idempotency controls in the manager rather than duplicating them per task.
 
-The `ExecutionManager` is independent of HTTP: a future reviewed Zendesk adapter can submit normalized requests to the same dispatch boundary, with its own authenticated identity and explicit authorization policy. Neither Zendesk nor AI is implemented here.
+The `ExecutionManager` is independent of HTTP: a future reviewed Zendesk adapter can submit normalized requests to the same dispatch boundary, with its own authenticated identity and explicit authorization policy. The Zendesk webhook server currently starts task CLIs as child processes and shares the same run lock; AI is not implemented.
 
 ## Verification
 

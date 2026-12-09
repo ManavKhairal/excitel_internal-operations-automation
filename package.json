@@ -13,7 +13,10 @@
     "web:token": "node scripts/dashboard-token.mjs",
     "test:web": "node --test --test-concurrency=1 tests/web*.test.mjs",
     "test": "node --test --test-concurrency=1 tests/*.test.mjs",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "zendesk:check": "node scripts/zendesk-check.mjs",
+    "zendesk:complete": "node scripts/zendesk-complete.mjs",
+    "zendesk:serve": "node scripts/zendesk-serve.mjs"
   },
   "dependencies": { "playwright": "^1.57.0" }
 }

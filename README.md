@@ -27,6 +27,8 @@ The [Workforce task](docs/workforce-access.md) uses independent `WORKFORCE_USERN
 
 The [Procare subscriber synchronization task](docs/procare-subscriber-synchronization.md) reads exact North usernames from a reviewed sheet snapshot or Excel workbook. It uses separate production credentials, previews by default, and requires `--apply` to synchronize. It is also available in the dashboard for pasted usernames (up to 100 per run).
 
+The [Zendesk email trigger](docs/zendesk-email-trigger.md) starts the automation from an email to the `excitel-bss` Zendesk. A Zendesk trigger calls a signed webhook (`npm run zendesk:serve`), which runs a task, then posts one reply and marks the ticket Solved only after the task is verified. It uses OAuth with `tickets:read`/`tickets:write`. Wired tasks: the no-op `test-echo` and a Workforce preview from an email body template, for the allowed requester only. The doc covers the full Zendesk setup, current status and next plan.
+
 For branch creation, merging, and rollbacks, see [branching and recovery](docs/branching.md).
 
 ## ERP employee deactivation
