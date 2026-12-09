@@ -75,7 +75,9 @@ export async function runSubscriberSync(input, { config, apply = false, openSess
         result.outcome = result.syncAttempted ? 'SYNC_UNVERIFIED' : 'FAILED';
         result.error = errorInfo(error);
         await persist();
-        break;
+        // Lookup failures move on (each lookup restarts from the Subscribers page);
+        // an uncertain synchronization or a blocked request still halts the batch.
+        if (result.syncAttempted || session.blocked?.length) break;
       }
     }
   } catch (error) { report.error = errorInfo(error); }

@@ -56,6 +56,19 @@ for (const options of [{ responseLost: true }, { serverError: true }, { wrongSyn
   assert.equal(events.filter(e => e.action === 'synchronize').length, 1);
   assert.equal(report.cleanup.logout, 'SIGNED_OUT_VERIFIED');
 });
+test('a failed subscriber lookup is reported and the remaining usernames are still processed', async () => {
+  const session = {
+    audit: [], blocked: [], ensureLogin: async () => {}, logout: async () => 'SIGNED_OUT_VERIFIED', close: async () => {},
+    findSubscriber: async username => {
+      if (username === 'dup.user') throw Object.assign(new Error('subscriber detail username: 2 visible matches.'), { code: 'AMBIGUOUS_CONTROL' });
+      return { username, subscriberId: '1', subscriberErpId: '', detailUrl: '' };
+    }
+  };
+  const report = await runSubscriberSync(input(['sync.one', 'dup.user', '000123']), { config: { ...config, maxUsers: 10 }, apply: false, openSession: async () => session });
+  assert.deepEqual(report.results.map(r => r.outcome), ['WOULD_SYNCHRONIZE', 'FAILED', 'WOULD_SYNCHRONIZE']);
+  assert.equal(report.results[1].error.code, 'AMBIGUOUS_CONTROL');
+  assert.equal(report.status, 'COMPLETED_WITH_EXCEPTIONS');
+});
 test('wrong subscriber in the outgoing GET is blocked before transmission', async () => {
   const { report, events } = await execute({ wrongRequest: true });
   assert.equal(report.results[0].outcome, 'SYNC_UNVERIFIED');
