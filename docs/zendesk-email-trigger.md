@@ -113,6 +113,38 @@ Progress states in the ledger: `running → preview_ready → completed` (clean)
 - Reading free-form emails rather than the template, based on sample tickets you'll provide.
 - An approval step before `--apply` runs automatically.
 
+## Auto-close rules (MSG91 alerts)
+
+Some tickets are automated alerts that only need to be acknowledged and closed. These are listed in `config/zendesk-rules.json`. Every incoming ticket is checked against the rules first. A matching ticket gets the rule's public reply, CC and fields and is marked Solved in one verified update, and no task runs. A ticket that matches no rule continues to the normal task and requester lock.
+
+A rule matches only when all three agree: the email sender address recorded by Zendesk (exact), the subject (exact, ignoring case and spacing) and a phrase in the body. The ticket must also still be open and must not already have the `automation_completed` tag.
+
+The first rule, `msg91-failed-sms-alert`, handles the "Alert for Failed SMS API | MSG91" emails (about two a day, morning and evening):
+
+| Setting | Value |
+| --- | --- |
+| Sender | `no-reply@msg91.com` |
+| Subject | `Alert for Failed SMS API \| MSG91` |
+| Body phrase | `your MSG91 SMS API has Failed due to error code` |
+| Reply | "This is an automated MSG91 "Failed SMS API" alert… it is being closed automatically." Zendesk adds the agent signature. |
+| CC | `software.hq@excitel.in` |
+| Fields | Type Task, Priority Low, Assignee Manav Kumar (`11124369388316`), System Name `msg91`, Task Owner `manav_kumar` |
+
+It was checked read-only against tickets 14176, 14207 and 14208 (all match) and 14175 (no match).
+
+**Zendesk trigger for the rule.** The test trigger only fires for Manav's own emails, so add a second trigger (Admin Center → Objects and rules → Business rules → Triggers → Create trigger):
+
+| Field | Value |
+| --- | --- |
+| Trigger name | `Automation – MSG91 alerts` |
+| Trigger category | `Automation` |
+
+Meet ALL of: **Ticket** Is **Created**; **Channel** Is **Email**; **Subject text** Contains the following string `Alert for Failed SMS API`. Action: **Notify by → Active webhook → Excitel Support Task Automation** with the JSON body `{"ticket_id": "{{ticket.id}}"}`.
+
+The automation re-checks the sender and body, so a lookalike subject from another sender is not closed. If the receiver (`npm run zendesk:serve`) or the tunnel is not running when an alert arrives, nothing happens and the ticket stays open for a person; there is no catch-up.
+
+To add another auto-close email, add an entry to `config/zendesk-rules.json` with its own `name`, `match`, `reply`, `solve` and `cc`, restart `npm run zendesk:serve`, and add a matching Zendesk trigger.
+
 ## Files
 
 | File | Purpose |
@@ -122,6 +154,8 @@ Progress states in the ledger: `running → preview_ready → completed` (clean)
 | `src/integrations/zendesk-webhook.mjs` | Webhook receiver and signature verification |
 | `src/integrations/zendesk-jobs.mjs` | Per-ticket job runner (reply + Solved, or internal note), progress record, task registry |
 | `src/integrations/zendesk-request.mjs` | Parses the email body template |
+| `src/integrations/zendesk-rules.mjs` | Loads and matches the auto-close rules |
+| `config/zendesk-rules.json` | Auto-close rules (MSG91 alerts) |
 | `src/integrations/zendesk-task-runner.mjs` | Runs the Workforce preview as a separate process, reads `report.json`, builds the note |
 | `scripts/zendesk-check.mjs` | `npm run zendesk:check`: read-only check of one ticket |
 | `scripts/zendesk-complete.mjs` | `npm run zendesk:complete`: manual reply + Solved for one ticket (preview by default) |
@@ -341,7 +375,7 @@ While the laptop sleeps or either terminal is closed, emails are not processed. 
 
 ## Safety rules built in
 
-- **Requester lock.** Any ticket whose requester is not `ZENDESK_ALLOWED_REQUESTER_ID` is refused before a task runs or anything is written.
+- **Requester lock.** Any ticket whose requester is not `ZENDESK_ALLOWED_REQUESTER_ID` is refused before a task runs or anything is written. The only exception is a ticket that matches an auto-close rule (exact sender, subject and body phrase); it gets that rule's reply and nothing else.
 - **Signed webhooks only.** The signature is `base64(HMAC-SHA256(secret, timestamp + body))`, in the headers `X-Zendesk-Webhook-Signature` and `X-Zendesk-Webhook-Signature-Timestamp`. Unsigned, wrongly signed, or more than one hour old requests get `401`. The receiver listens on `127.0.0.1` only and accepts only POST, bodies up to 16 KB, and a numeric `ticket_id`.
 - **Reply only after a verified task.** A failed or unverified task leaves the ticket unsolved, with no reply.
 - **One update.** The reply, Solved status, required fields and the `automation_completed` tag go in one update, so Zendesk applies all of them or none. `safe_update` rejects the update (`409`) if the ticket changed after it was read.

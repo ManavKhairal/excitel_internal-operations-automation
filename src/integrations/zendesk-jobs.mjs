@@ -11,6 +11,8 @@
 //                                   running -> failed   (no reply; ticket left unsolved)
 // Ledger states (preview):          running -> preview_ready -> completed (clean: reply + Solved)
 //                                                            -> noted     (needs attention)
+// Rules (config/zendesk-rules.json): checked first for every ticket. A matching ticket gets
+// the rule's reply + fields + Solved and no task runs: running -> completed | failed | refused.
 // Both:                             refused / interrupted   (no task run; needs a person)
 // A ticket found in "running" (process crashed mid-task) is marked "interrupted" and is
 // NOT rerun automatically, because the task may have partly applied.
@@ -18,6 +20,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { zendeskGet } from './zendesk-oauth.mjs';
 import { completeTicket, decidePreview, postPreviewNote } from './zendesk-tickets.mjs';
+import { matchRule, ruleMatches } from './zendesk-rules.mjs';
 
 export function ledgerStore(filePath) {
   let cache = null;
@@ -50,7 +53,7 @@ export const TASKS = {
 
 const asTask = (t) => (typeof t === 'function' ? { finish: 'reply_and_solve', run: t } : t);
 
-export function createJobRunner({ cfg, getRecord, ledger, allowedRequesterId, message, solveFields, ccEmails = [], taskName = 'test-echo', tasks = TASKS, log = console.log }) {
+export function createJobRunner({ cfg, getRecord, ledger, allowedRequesterId, message, solveFields, ccEmails = [], taskName = 'test-echo', tasks = TASKS, rules = [], log = console.log }) {
   if (!tasks[taskName]) throw new Error(`Unknown task "${taskName}".`);
   const task = asTask(tasks[taskName]);
   let queue = Promise.resolve();
@@ -69,6 +72,11 @@ export function createJobRunner({ cfg, getRecord, ledger, allowedRequesterId, me
     if (prior && ['completed', 'noted', 'failed', 'refused', 'interrupted', 'running'].includes(prior.state)) {
       log(`Ticket #${ticketId}: already ${prior.state}; ignoring duplicate webhook.`);
       return prior;
+    }
+    if (rules.length && !['task_succeeded', 'preview_ready'].includes(prior?.state)) {
+      const { ticket } = await zendeskGet(cfg, await getRecord(), `/tickets/${ticketId}.json`);
+      const rule = matchRule(ticket, rules);
+      if (rule) return runRuleTicket(ticketId, rule);
     }
     if (task.finish === 'preview') return runPreviewTicket(ticketId, prior);
     const record = await getRecord();
@@ -108,6 +116,26 @@ export function createJobRunner({ cfg, getRecord, ledger, allowedRequesterId, me
       // Stays task_succeeded: a later webhook or rerun retries only the reply step.
       log(`Ticket #${ticketId}: task verified but reply step failed - ${err.message}`);
       return ledger.set(ticketId, { state: 'task_succeeded', error: err.message });
+    }
+  }
+
+  async function runRuleTicket(ticketId, rule) {
+    await ledger.set(ticketId, { state: 'running', task: `rule:${rule.name}`, started_at: new Date().toISOString() });
+    try {
+      const done = await completeTicket(cfg, await getRecord(), ticketId, {
+        matches: (ticket) => ruleMatches(rule, ticket), message: rule.message, solveFields: rule.solveFields, ccEmails: rule.ccEmails, apply: true,
+      });
+      if (done.action === 'refuse') {
+        log(`Ticket #${ticketId}: rule ${rule.name} refused - ${done.reason}`);
+        return ledger.set(ticketId, { state: 'refused', error: done.reason });
+      }
+      log(`Ticket #${ticketId}: rule ${rule.name} - ${done.reason}${rule.ccEmails.length ? ` CC: ${rule.ccEmails.join(', ')}.` : ''}`);
+      if (done.ccWarning) log(`Ticket #${ticketId}: warning - ${done.ccWarning}`);
+      return ledger.set(ticketId, { state: 'completed', note: done.reason });
+    } catch (err) {
+      // Not retried automatically; the completion tag already blocks a duplicate reply.
+      log(`Ticket #${ticketId}: rule ${rule.name} failed - ${err.message}. Ticket left for a person.`);
+      return ledger.set(ticketId, { state: 'failed', error: err.message });
     }
   }
 

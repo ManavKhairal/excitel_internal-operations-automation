@@ -1,0 +1,20 @@
+{
+  "rules": [
+    {
+      "name": "msg91-failed-sms-alert",
+      "match": {
+        "from": "no-reply@msg91.com",
+        "subject": "Alert for Failed SMS API | MSG91",
+        "bodyIncludes": "your MSG91 SMS API has Failed due to error code"
+      },
+      "reply": "Hello Team,\n\nThis is an automated MSG91 \"Failed SMS API\" alert. It has been received and logged by the Excitel Software Support automation, and no further action is needed on this ticket, so it is being closed automatically.\n\nIf this failure needs a follow-up, please reply to this email and the ticket will reopen.",
+      "solve": {
+        "type": "task",
+        "priority": "low",
+        "assigneeId": 11124369388316,
+        "fields": { "17537333158300": "msg91", "29967378979356": "manav_kumar" }
+      },
+      "cc": ["software.hq@excitel.in"]
+    }
+  ]
+}

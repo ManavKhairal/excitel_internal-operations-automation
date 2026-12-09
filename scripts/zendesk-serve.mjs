@@ -9,6 +9,7 @@ import { createJobRunner, ledgerStore, TASKS } from '../src/integrations/zendesk
 import { createWorkforcePreviewTask } from '../src/integrations/zendesk-task-runner.mjs';
 import { parseCcList, parseSolveFields, TEST_COMPLETION_MESSAGE } from '../src/integrations/zendesk-tickets.mjs';
 import { createWebhookServer } from '../src/integrations/zendesk-webhook.mjs';
+import { loadRules } from '../src/integrations/zendesk-rules.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envPath = path.join(root, '.env');
@@ -28,6 +29,7 @@ try {
   const workforceConfig = JSON.parse(fs.readFileSync(path.join(root, 'config', 'workforce-access.json'), 'utf8'));
   const tasks = { ...TASKS, 'workforce-preview': createWorkforcePreviewTask(root, { maxUsers: workforceConfig.maxUsers }) };
   const taskName = process.env.ZENDESK_AUTOMATION_TASK?.trim() || 'test-echo';
+  const rules = await loadRules(path.join(root, 'config', 'zendesk-rules.json'));
   if (!tasks[taskName]) throw new Error(`ZENDESK_AUTOMATION_TASK must be one of: ${Object.keys(tasks).join(', ')}.`);
 
   const store = tokenStore(path.join(root, '.state', 'zendesk', 'oauth-token.json'));
@@ -36,12 +38,13 @@ try {
   if (!hasScope(record, 'tickets:write')) throw new Error('Saved token lacks tickets:write; run npm run zendesk:complete -- --ticket <ID> --login');
 
   const ledger = ledgerStore(path.join(root, '.state', 'zendesk', 'jobs.json'));
-  const runner = createJobRunner({ cfg, getRecord, ledger, allowedRequesterId, message: TEST_COMPLETION_MESSAGE, solveFields, ccEmails, taskName, tasks, log });
+  const runner = createJobRunner({ cfg, getRecord, ledger, allowedRequesterId, message: TEST_COMPLETION_MESSAGE, solveFields, ccEmails, taskName, tasks, rules, log });
   await runner.markInterrupted();
 
   const server = createWebhookServer({ secret, path: WEBHOOK_PATH, onTicket: (id) => runner.enqueue(id), log });
   server.listen(port, '127.0.0.1', () => {
     log(`Listening on http://127.0.0.1:${port}${WEBHOOK_PATH} (task: ${taskName}${tasks[taskName].finish === 'preview' ? ' - preview only: clean = reply + Solved, otherwise internal note' : ''}, requester lock: ${allowedRequesterId}, reply CC: ${ccEmails.join(', ') || 'none'}).`);
+    for (const rule of rules) log(`Rule ${rule.name}: ${rule.match.from} + subject "${rule.match.subject}" -> reply + Solved (CC: ${rule.ccEmails.join(', ') || 'none'}).`);
     log(`Expose it with: cloudflared tunnel --url http://127.0.0.1:${port}`);
   });
   const stop = () => { log('Stopping.'); server.close(() => process.exit(0)); };

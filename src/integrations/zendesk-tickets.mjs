@@ -46,14 +46,16 @@ export function parseCcList(list = '', allowedDomains = '') {
 
 const normalize = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 
-export function decideCompletion(ticket, ticketId, allowedRequesterId) {
+// matches: optional check that replaces the requester lock (used by reply-and-solve rules).
+export function decideCompletion(ticket, ticketId, allowedRequesterId, matches) {
   if (String(ticket?.id) !== String(ticketId)) {
     return { action: 'refuse', reason: `Zendesk returned ticket ${ticket?.id}, expected ${ticketId}.` };
   }
-  if (!allowedRequesterId) {
+  if (matches) {
+    if (!matches(ticket)) return { action: 'refuse', reason: 'Ticket no longer matches its rule (sender, subject or text); nothing will be sent.' };
+  } else if (!allowedRequesterId) {
     return { action: 'refuse', reason: 'ZENDESK_ALLOWED_REQUESTER_ID is empty; writes are disabled.' };
-  }
-  if (String(ticket.requester_id) !== String(allowedRequesterId)) {
+  } else if (String(ticket.requester_id) !== String(allowedRequesterId)) {
     return { action: 'refuse', reason: `Requester ${ticket.requester_id} is not the allowed test requester; nothing will be sent.` };
   }
   if ((ticket.tags ?? []).includes(COMPLETION_TAG)) {
@@ -79,14 +81,14 @@ async function countMatchingPublicComments(cfg, record, ticketId, message) {
 }
 
 // apply=false: read-only preview. apply=true: send the update, then verify it by re-reading.
-export async function completeTicket(cfg, record, ticketId, { allowedRequesterId, message, apply = false, solveFields = { type: null, customFields: [] }, ccEmails = [] }) {
+export async function completeTicket(cfg, record, ticketId, { allowedRequesterId, matches, message, apply = false, solveFields = { type: null, customFields: [] }, ccEmails = [] }) {
   if (!normalize(message)) throw new ZendeskError('CONFIG', 'Completion message is empty.');
   if (apply && !hasScope(record, 'tickets:write')) {
     throw new ZendeskError('SCOPE', 'The saved token lacks tickets:write. Set ZENDESK_SCOPES="tickets:read tickets:write" and run with --login.');
   }
 
   const { ticket } = await zendeskGet(cfg, record, `/tickets/${ticketId}.json`);
-  const decision = decideCompletion(ticket, ticketId, allowedRequesterId);
+  const decision = decideCompletion(ticket, ticketId, allowedRequesterId, matches);
   if (decision.action !== 'complete' || !apply) return { ...decision, ticket, applied: false };
 
   await zendeskRequest(cfg, record, 'PUT', `/tickets/${ticketId}.json`, {
@@ -94,6 +96,8 @@ export async function completeTicket(cfg, record, ticketId, { allowedRequesterId
       comment: { body: message, public: true },
       status: 'solved',
       ...(solveFields.type ? { type: solveFields.type } : {}),
+      ...(solveFields.priority ? { priority: solveFields.priority } : {}),
+      ...(solveFields.assigneeId ? { assignee_id: solveFields.assigneeId } : {}),
       ...(solveFields.customFields.length ? { custom_fields: solveFields.customFields } : {}),
       ...(ccEmails.length ? { email_ccs: ccEmails.map((user_email) => ({ user_email, action: 'put' })) } : {}),
       tags: [...new Set([...(ticket.tags ?? []), COMPLETION_TAG])],
@@ -105,6 +109,8 @@ export async function completeTicket(cfg, record, ticketId, { allowedRequesterId
   const { ticket: after } = await zendeskGet(cfg, record, `/tickets/${ticketId}.json`);
   const replies = await countMatchingPublicComments(cfg, record, ticketId, message);
   const fieldsOk = (!solveFields.type || after.type === solveFields.type)
+    && (!solveFields.priority || after.priority === solveFields.priority)
+    && (!solveFields.assigneeId || String(after.assignee_id) === String(solveFields.assigneeId))
     && solveFields.customFields.every((f) => String((after.custom_fields ?? []).find((c) => c.id === f.id)?.value) === f.value);
   const verified = after.status === 'solved' && (after.tags ?? []).includes(COMPLETION_TAG) && replies === 1 && fieldsOk;
   if (!verified) {
